@@ -2250,6 +2250,7 @@ export function RankboardApp() {
     sourceIndex: number;
     pointerOffsetX: number;
     pointerOffsetY: number;
+    width: number;
   } | null>(null);
   const [dragPointerKind, setDragPointerKind] = useState<"mouse" | "touch" | null>(null);
   const [isDragGapSuppressed, setIsDragGapSuppressed] = useState(false);
@@ -2258,6 +2259,7 @@ export function RankboardApp() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(authEnabled);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [mobileLaneIndex, setMobileLaneIndex] = useState(0);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
   const [isMobileActionsOpen, setIsMobileActionsOpen] = useState(false);
   const [isBoardsMenuOpen, setIsBoardsMenuOpen] = useState(false);
@@ -2445,7 +2447,7 @@ export function RankboardApp() {
           : seriesFilter.length > 0
             ? "series"
             : null;
-  const mobileBoardLaneInset = "1rem";
+  const mobileBoardLaneInset = "0.5rem";
   const sensors = useSensors(
     useSensor(MouseSensor, {
       activationConstraint: {
@@ -4752,6 +4754,7 @@ export function RankboardApp() {
       sourceIndex: pending.sourceIndex,
       pointerOffsetX: pending.latestX - pending.rect.left,
       pointerOffsetY: pending.latestY - pending.rect.top,
+      width: pending.rect.width,
     });
     applyActiveBoardInsertTarget(
       {
@@ -9720,8 +9723,8 @@ function copyCardToDraft(card: CardEntry) {
       </div>
       <main
         className={clsx(
-          "mx-auto flex h-dvh min-h-0 w-full max-w-[1700px] flex-col gap-3 overflow-hidden px-4 pb-[calc(env(safe-area-inset-bottom)+0.1rem)] pt-4 sm:min-h-dvh sm:gap-6 sm:overflow-visible sm:px-6 sm:pb-[calc(env(safe-area-inset-bottom)+0.25rem)] sm:pt-6 lg:px-8",
-          activeBoardLayout === "board" && "max-sm:h-full",
+          "mx-auto flex h-dvh min-h-0 w-full max-w-[1700px] flex-col gap-3 overflow-hidden px-0 pb-[calc(env(safe-area-inset-bottom)+0.1rem)] pt-4 sm:min-h-dvh sm:gap-6 sm:overflow-visible sm:px-6 sm:pb-[calc(env(safe-area-inset-bottom)+0.25rem)] sm:pt-6 lg:px-8",
+          activeBoardLayout === "board" && "max-sm:h-full max-lg:px-1",
         )}
       >
         <datalist id="series-suggestions">
@@ -11192,13 +11195,13 @@ function copyCardToDraft(card: CardEntry) {
           <section
             ref={columnMenuBoundaryRef}
             className={clsx(
-              "sorta-board-surface relative z-0 flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-visible rounded-(--sorta-radius-32) border p-3 shadow-(--sorta-shadow-board) backdrop-blur -mt-[30px] sm:-mt-[2vh] sm:p-4",
+              "sorta-board-surface relative z-0 flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-visible max-lg:rounded-none max-lg:border-transparent max-lg:bg-transparent max-lg:p-0 max-lg:shadow-none max-lg:backdrop-blur-none max-lg:mt-0 rounded-(--sorta-radius-32) border p-3 shadow-(--sorta-shadow-board) backdrop-blur -mt-[30px] sm:-mt-[2vh] sm:p-4",
               isDarkMode
                 ? "border-white/10 bg-white/5"
                 : "border-white/70 bg-white/60",
             )}
           >
-            <div className="mb-2 min-w-0 sm:mb-4">
+            <div className="mb-2 min-w-0 max-lg:px-3 sm:mb-4">
               {isEditingBoardTitle ? (
                 <div className="flex flex-wrap items-center gap-3">
                   <input
@@ -11956,7 +11959,7 @@ function copyCardToDraft(card: CardEntry) {
                   className={clsx(
                     "scrollbar-hidden relative z-10 flex w-full min-w-0 max-w-full items-start overflow-x-auto overflow-y-hidden pb-[calc(env(safe-area-inset-bottom)+0.1rem)] max-sm:[[data-theme=polished]_&]:pb-0",
                     isMobileViewport
-                      ? clsx("gap-4 px-0 max-sm:min-h-0 max-sm:flex-1", isCardDragging ? "snap-none" : "snap-x snap-mandatory")
+                      ? clsx("gap-2 px-0 max-sm:min-h-0 max-sm:flex-1", isCardDragging ? "snap-none" : "snap-x snap-mandatory")
                       : "snap-x snap-mandatory gap-2 px-6 sm:px-0 sm:snap-none",
                   )}
                   style={
@@ -11973,6 +11976,14 @@ function copyCardToDraft(card: CardEntry) {
                         }
                       : undefined
                   }
+                  onScroll={(event) => {
+                    if (!isMobileViewport) return;
+                    const lane = event.currentTarget;
+                    const cols = lane.querySelectorAll<HTMLElement>("[data-column-id]");
+                    let best = 0; let bestDist = Number.POSITIVE_INFINITY;
+                    cols.forEach((el, i) => { const d = Math.abs(el.offsetLeft - lane.scrollLeft - 8); if (d < bestDist) { bestDist = d; best = i; } });
+                    setMobileLaneIndex((cur) => (cur === best ? cur : best));
+                  }}
                   onTouchMove={(event) => {
                     if (isCardDragging && event.cancelable) {
                       event.preventDefault();
@@ -12174,7 +12185,7 @@ function copyCardToDraft(card: CardEntry) {
                           willChange: "transform",
                         }}
                       >
-                        <div className="pointer-events-none w-[224px] scale-[0.96] rotate-[1deg] opacity-65 shadow-[0_20px_38px_rgba(15,23,42,0.22)]">
+                        <div className="sorta-drag-lift pointer-events-none opacity-100" style={{ width: customBoardDrag.width }}>
                           <CardTile
                             card={activeDragCard}
                             collapseCards={activeBoardSettings.collapseCards}
@@ -12196,10 +12207,10 @@ function copyCardToDraft(card: CardEntry) {
                       <DragOverlay dropAnimation={null}>
                         <div
                           className={clsx(
-                            "pointer-events-none scale-[0.96] rotate-[1deg] opacity-65 shadow-[0_20px_38px_rgba(15,23,42,0.22)]",
+                            "sorta-drag-lift pointer-events-none opacity-100",
                             activeBoardLayout === "tier-list"
                               ? getTierListOverlayWidthClass(tierListCardAspectRatio, isMobileViewport)
-                              : "w-[224px]",
+                              : "w-[min(calc(100vw-3rem),320px)]",
                           )}
                         >
                           <CardTile
@@ -12235,6 +12246,13 @@ function copyCardToDraft(card: CardEntry) {
                     )
                 : null}
             </DndContext>
+            {isMobileViewport && activeBoardLayout === "board" && columns.length > 1 && !isCardDragging ? (
+              <div aria-hidden="true" className="flex items-center justify-center gap-1.5 pb-1 pt-2">
+                {columns.map((c, i) => (
+                  <span key={c.id} className={clsx("h-[7px] rounded-full transition-all duration-300", i === mobileLaneIndex ? (isDarkMode ? "w-[18px] bg-white" : "w-[18px] bg-slate-900") : (isDarkMode ? "w-[7px] bg-white/35" : "w-[7px] bg-slate-900/25"))} />
+                ))}
+              </div>
+            ) : null}
           </section>
         </section>
 
@@ -16090,11 +16108,11 @@ function BoardColumn({
       data-column-id={column.id}
       ref={setNodeRef}
       className={clsx(
-        "relative z-10 flex shrink-0 flex-col rounded-(--sorta-radius-28) border p-2.5 sm:h-[min(78vh,920px)] sm:min-h-[720px] sm:snap-align-none sm:p-3",
+        "relative z-10 flex shrink-0 flex-col rounded-(--sorta-radius-28) border p-2 sm:h-[min(78vh,920px)] sm:min-h-[720px] sm:snap-align-none sm:p-3",
         isMobileViewport
           ? "max-sm:h-full"
           : "h-[min(82dvh,980px)] min-h-[min(82dvh,940px)]",
-        isMobileViewport ? "w-[min(calc(100vw-2rem),348px)] snap-start max-sm:max-w-full" : "w-[320px] snap-start",
+        isMobileViewport ? "w-[min(calc(100vw-3rem),360px)] snap-start snap-always max-sm:max-w-full" : "w-[320px] snap-start",
         isDarkMode ? "bg-slate-950 text-white" : "bg-(--sorta-paper) text-slate-950",
         !isDarkMode && "shadow-none",
         draggingColumnId === column.id && "opacity-60",
@@ -16125,15 +16143,14 @@ function BoardColumn({
         }}
         onDragEnd={() => onColumnDragStart(null)}
       >
-        <div className={clsx("sorta-column-title-frame rounded-[22px] bg-gradient-to-br p-[1px]", column.accent)}>
+        <div className="sorta-column-title-frame rounded-[14px] p-0">
           <div
             className={clsx(
-              "sorta-column-title-card rounded-[21px] p-4 backdrop-blur",
-              isDarkMode ? "bg-slate-950/96" : "bg-white/95",
+              "sorta-column-title-card rounded-[14px] px-2 py-1.5",
               !isEditingColumn && "cursor-grab active:cursor-grabbing",
             )}
           >
-            <div className="grid grid-cols-[minmax(0,1fr)_40px] items-center gap-3">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_40px] items-center gap-2">
             {isEditingColumn && editingColumnDraft ? (
               <div className="col-span-2 w-full space-y-3">
                 <input
@@ -16196,7 +16213,8 @@ function BoardColumn({
               </div>
             ) : (
               <>
-                <h2 className="flex h-10 w-full items-center truncate whitespace-nowrap pr-2 text-left text-lg font-bold leading-none">{column.title}</h2>
+                <h2 className="flex h-10 w-full items-center truncate whitespace-nowrap pr-1 text-left text-base font-bold leading-none">{column.title}</h2>
+                <span aria-label={`${fullCards.length} cards`} className={clsx("text-sm font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>{fullCards.length}</span>
                 <div className="group relative flex h-10 items-center justify-end" data-column-menu-root="true">
                   <div className="group/column-trigger relative inline-flex">
                     <button
@@ -17676,7 +17694,7 @@ function AddCardRow({
       <div
         data-mobile-inline-add-root="true"
         className={clsx(
-          "group relative z-[15] flex w-full items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-150 ease-out",
+          "group relative z-[15] flex w-full items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)]",
           isDarkMode ? "text-slate-300" : "text-slate-400",
           isDragMode
             ? isGapSuppressed
@@ -17731,7 +17749,7 @@ function AddCardRow({
     <button
       data-mobile-inline-add-root="true"
       className={clsx(
-        "group relative z-[15] flex w-full appearance-none items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-150 ease-out hover:opacity-100 focus:opacity-100 focus:outline-none",
+        "group relative z-[15] flex w-full appearance-none items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] hover:opacity-100 focus:opacity-100 focus:outline-none",
         isDarkMode ? "text-slate-300" : "text-slate-400",
         isDragMode
           ? isGapSuppressed
@@ -17867,7 +17885,7 @@ function SortableCard({
             ? undefined
             : isDragging
             ? undefined
-            : (transition ?? "transform 110ms cubic-bezier(0.22, 1, 0.36, 1)"),
+            : (transition ?? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)"),
         willChange: "transform",
       }}
       >
