@@ -235,3 +235,35 @@ select {
   height: 0;
   width: 0;
 }
+
+/* Trello-style lifted drag card: solid, full-size, slight tilt, deep shadow.
+   Applied to both the custom board drag overlay and the dnd-kit DragOverlay. */
+.sorta-drag-lift {
+  transform: rotate(3deg) scale(1.02);
+  border-radius: var(--sorta-radius-24);
+  box-shadow: 0 24px 48px rgb(15 23 42 / 35%), 0 4px 12px rgb(15 23 42 / 22%);
+  animation: sorta-drag-lift-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+@keyframes sorta-drag-lift-in {
+  from { transform: rotate(0deg) scale(1); }
+  to { transform: rotate(3deg) scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sorta-drag-lift { animation: none; transform: none; }
+}
+
+/* Edge-to-edge board on phones (incl. Duo landscape): the board surface is
+   not a framed panel — columns float directly on the board background. */
+@media (width < 64rem) {
+  [data-theme="polished"] .sorta-board-surface,
+  .sorta-board-surface {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+@media (width < 64rem) {
+  .sorta-board-surface { padding: 0 !important; }
+  main { padding-inline: 0.25rem !important; }
+}
