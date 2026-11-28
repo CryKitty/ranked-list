@@ -1,4 +1,11 @@
 {
+  // IMPORTANT: Drive sync needs runtime values that must NOT be committed here.
+  // Every deploy MUST pass the plain vars and have the secrets set, or
+  // /api/drive/session reports enabled:false and all Drive-hosted card artwork
+  // breaks (this happened 2026-11-28 with a plain `npm run deploy:cf`):
+  //   wrangler deploy --var GOOGLE_CLIENT_ID:<id> --var DRIVE_ALLOWED_ORIGINS:https://sortapp.online,https://sorta.raayve.workers.dev --var SHARE_LEGACY_OWNER_EMAIL:raayve@gmail.com
+  //   secrets (wrangler secret put, they persist across deploys): GOOGLE_CLIENT_SECRET, DRIVE_COOKIE_SECRET
+  // The Codex ranked-list environment holds all five values.
   "name": "sorta",
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-11-21",

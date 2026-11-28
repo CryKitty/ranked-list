@@ -15856,14 +15856,17 @@ function ViewportMenuPanel({
       const left = viewportLeft + margin;
       const right = viewportLeft + viewportWidth - margin;
 
-      if (!bounds.width || !bounds.height || bounds.bottom <= top || bounds.top >= bottom ||
-          bounds.right <= left || bounds.left >= right) {
-        panel.style.visibility = "hidden";
-        return;
-      }
+      // Clamp the anchor into the visible viewport instead of hiding the panel
+      // forever when the reported bounds fall outside it (standalone web apps on
+      // foldables can report a visual viewport that disagrees with layout
+      // coordinates, which previously left menus permanently invisible).
+      const anchorTop = Math.max(top, Math.min(bounds.top, bottom));
+      const anchorBottom = Math.max(top, Math.min(bounds.bottom, bottom));
+      const anchorLeft = Math.max(left, Math.min(bounds.left, right));
+      const anchorRight = Math.max(left, Math.min(bounds.right, right));
 
-      const below = Math.max(top, bounds.bottom + gap);
-      const above = Math.min(bottom, bounds.top - gap);
+      const below = Math.max(top, anchorBottom + gap);
+      const above = Math.min(bottom, anchorTop - gap);
       const spaceBelow = bottom - below;
       const spaceAbove = above - top;
       const opensUp = spaceBelow < naturalHeight && spaceAbove > spaceBelow;
@@ -15871,7 +15874,7 @@ function ViewportMenuPanel({
       panel.style.maxHeight = `min(calc(100dvh - ${2 * margin}px), ${Math.max(0, opensUp ? spaceAbove : spaceBelow)}px)`;
       panel.style.maxWidth = `${right - left}px`;
       const panelWidth = panel.offsetWidth;
-      const alignedLeft = align === "left" ? bounds.left : bounds.right - panelWidth;
+      const alignedLeft = align === "left" ? anchorLeft : anchorRight - panelWidth;
       panel.style.left = `${Math.max(left, Math.min(alignedLeft, right - panelWidth))}px`;
       panel.style.top = `${opensUp ? above : below}px`;
       panel.style.transform = opensUp ? "translateY(-100%)" : "";
@@ -15879,12 +15882,16 @@ function ViewportMenuPanel({
     }
 
     positionPanel();
+    const settleFrame = window.requestAnimationFrame(positionPanel);
+    const settleTimer = window.setTimeout(positionPanel, 200);
     window.addEventListener("scroll", positionPanel, true);
     window.addEventListener("resize", positionPanel);
     viewport?.addEventListener("scroll", positionPanel);
     viewport?.addEventListener("resize", positionPanel);
 
     return () => {
+      window.cancelAnimationFrame(settleFrame);
+      window.clearTimeout(settleTimer);
       window.removeEventListener("scroll", positionPanel, true);
       window.removeEventListener("resize", positionPanel);
       viewport?.removeEventListener("scroll", positionPanel);
@@ -17651,7 +17658,7 @@ function AddCardRow({
     !isGapSuppressed &&
     (visualTargetOnly ? forceActive : isOver || forceActive);
   const showTrelloStylePlaceholder = showExpandedDropTarget;
-  const placeholderHeightClass = collapseCards ? "h-[52px]" : "h-[172px]";
+  const placeholderHeightClass = collapseCards ? "h-[52px]" : isMobileViewport ? "h-[148px]" : "h-[172px]";
   const placeholderInsetClass = collapseCards ? "inset-y-0.5 rounded-[14px]" : "inset-y-1 rounded-(--sorta-radius-24)";
   const restingRowHeightClass = collapseCards ? "h-0" : "h-4";
   const alwaysVisibleRowHeightClass = collapseCards ? "h-0" : "h-8";
@@ -17694,7 +17701,7 @@ function AddCardRow({
       <div
         data-mobile-inline-add-root="true"
         className={clsx(
-          "group relative z-[15] flex w-full items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)]",
+          "group relative z-[15] flex w-full shrink-0 items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)]",
           isDarkMode ? "text-slate-300" : "text-slate-400",
           isDragMode
             ? isGapSuppressed
@@ -17749,7 +17756,7 @@ function AddCardRow({
     <button
       data-mobile-inline-add-root="true"
       className={clsx(
-        "group relative z-[15] flex w-full appearance-none items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] hover:opacity-100 focus:opacity-100 focus:outline-none",
+        "group relative z-[15] flex w-full shrink-0 appearance-none items-center justify-center gap-3 overflow-visible transition-[height,opacity] duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] hover:opacity-100 focus:opacity-100 focus:outline-none",
         isDarkMode ? "text-slate-300" : "text-slate-400",
         isDragMode
           ? isGapSuppressed
@@ -18245,7 +18252,7 @@ function CardTile({
       }}
       style={{
         contentVisibility: "auto",
-        containIntrinsicSize: collapseCards ? "54px" : "180px",
+        containIntrinsicSize: collapseCards ? "54px" : mobileArtworkVariant === "board" ? "150px" : "180px",
         touchAction: isDragging ? "none" : "manipulation",
         userSelect: "none",
         WebkitUserSelect: "none",
@@ -18264,7 +18271,9 @@ function CardTile({
                   ? "aspect-square"
                   : cardAspectRatio === "portrait"
                     ? "aspect-[2/3]"
-                    : "aspect-[1.9/1] sm:aspect-video",
+                    : mobileArtworkVariant === "board"
+                      ? "aspect-[2.2/1] min-[1024px]:aspect-video"
+                      : "aspect-[1.9/1] sm:aspect-video",
             fillQuizRowOnMobile && "max-md:aspect-auto max-md:min-h-0",
             collapseCards ? "rounded-[14px]" : compactImageOnly ? "rounded-[14px]" : "rounded-(--sorta-radius-28)",
           )}
