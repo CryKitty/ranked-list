@@ -15847,14 +15847,18 @@ function ViewportMenuPanel({
     function positionPanel() {
       if (!anchor || !panel) return;
       const bounds = anchor.getBoundingClientRect();
-      const viewportTop = viewport?.offsetTop ?? 0;
-      const viewportLeft = viewport?.offsetLeft ?? 0;
+      // The panel is position:fixed, so it lives in visual-viewport
+      // coordinates — the same space getBoundingClientRect reports. Do NOT add
+      // visualViewport.offsetTop/offsetLeft: on iOS standalone web apps those
+      // offsets are non-zero in landscape/open-foldable mode, and adding them
+      // pushed menus below the visible area (board switcher "dead tap" when
+      // the Duo is open, fine when closed).
       const viewportHeight = viewport?.height ?? window.innerHeight;
       const viewportWidth = viewport?.width ?? window.innerWidth;
-      const top = viewportTop + margin;
-      const bottom = viewportTop + viewportHeight - margin;
-      const left = viewportLeft + margin;
-      const right = viewportLeft + viewportWidth - margin;
+      const top = margin;
+      const bottom = viewportHeight - margin;
+      const left = margin;
+      const right = viewportWidth - margin;
 
       // Clamp the anchor into the visible viewport instead of hiding the panel
       // forever when the reported bounds fall outside it (standalone web apps on
@@ -17659,7 +17663,12 @@ function AddCardRow({
     (visualTargetOnly ? forceActive : isOver || forceActive);
   const showTrelloStylePlaceholder = showExpandedDropTarget;
   const placeholderHeightClass = collapseCards ? "h-[52px]" : isMobileViewport ? "h-[148px]" : "h-[172px]";
-  const placeholderInsetClass = collapseCards ? "inset-y-0.5 rounded-[14px]" : "inset-y-1 rounded-(--sorta-radius-24)";
+  const placeholderInsetClass = collapseCards
+    ? "inset-x-2 inset-y-0.5 rounded-[14px]"
+    : isMobileViewport
+      ? // Match the narrower mobile board card (81.5% wide, centered).
+        "inset-y-1 inset-x-[9.25%] rounded-(--sorta-radius-24)"
+      : "inset-x-2 inset-y-1 rounded-(--sorta-radius-24)";
   const restingRowHeightClass = collapseCards ? "h-0" : "h-4";
   const alwaysVisibleRowHeightClass = collapseCards ? "h-0" : "h-8";
   const desktopRestingClass = alwaysVisible
@@ -17724,7 +17733,7 @@ function AddCardRow({
           <div
             aria-hidden="true"
             className={clsx(
-              "pointer-events-none absolute inset-x-2 border",
+              "pointer-events-none absolute border",
               placeholderInsetClass,
               isDarkMode
                 ? "border-white/10 bg-white/[0.03]"
@@ -17786,7 +17795,7 @@ function AddCardRow({
         <div
           aria-hidden="true"
           className={clsx(
-            "pointer-events-none absolute inset-x-2 border",
+            "pointer-events-none absolute border",
             placeholderInsetClass,
             isDarkMode
               ? "border-white/10 bg-white/[0.03]"
@@ -17974,6 +17983,9 @@ function DraggableCard({
     <div
       className={clsx(
         "relative",
+        // Mobile board cards: 16:9 at ~81.5% of the column width keeps the
+        // current ~147px height while making the card visibly narrower.
+        mobileArtworkVariant === "board" && !collapseCards && "mx-auto w-[81.5%]",
       )}
       onClickCapture={(event) => {
         if (window.performance.now() < suppressClickUntil) {
@@ -18272,7 +18284,7 @@ function CardTile({
                   : cardAspectRatio === "portrait"
                     ? "aspect-[2/3]"
                     : mobileArtworkVariant === "board"
-                      ? "aspect-[2.2/1] min-[1024px]:aspect-video"
+                      ? "aspect-video"
                       : "aspect-[1.9/1] sm:aspect-video",
             fillQuizRowOnMobile && "max-md:aspect-auto max-md:min-h-0",
             collapseCards ? "rounded-[14px]" : compactImageOnly ? "rounded-[14px]" : "rounded-(--sorta-radius-28)",
