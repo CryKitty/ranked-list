@@ -104,6 +104,22 @@ export type SeriesScrapeSuggestion = {
   proposedSeries: string;
 };
 
+export type ThumbnailCandidate = {
+  url: string;
+  source: string;
+};
+
+export type ThumbnailScrapeSuggestion = {
+  id: string;
+  columnId: string;
+  columnTitle: string;
+  entryId: string;
+  itemId: string;
+  title: string;
+  proposedImageUrl: string;
+  candidates: ThumbnailCandidate[];
+};
+
 export type PendingMirrorLinkSuggestion = {
   id: string;
   kind: "link" | "create";
