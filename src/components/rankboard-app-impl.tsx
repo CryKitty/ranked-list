@@ -995,6 +995,28 @@ function sortCardsForColumn(cards: CardEntry[], column: ColumnDefinition) {
     return [...cards].sort((left, right) => compareTitlesForDisplay(right.title, left.title));
   }
 
+  if (sortMode === "added-desc" || sortMode === "added-asc") {
+    // Cards added before addedAt existed have no timestamp: they are the
+    // oldest cards in the column. The sort is stable, so untimestamped
+    // cards (and same-timestamp ties) keep their current relative order —
+    // newest-first parks the legacy cards at the bottom in board order,
+    // oldest-first lifts them to the top in board order.
+    const direction = sortMode === "added-desc" ? -1 : 1;
+
+    return [...cards].sort((left, right) => {
+      const leftTime = left.addedAt ? Date.parse(left.addedAt) : Number.NaN;
+      const rightTime = right.addedAt ? Date.parse(right.addedAt) : Number.NaN;
+      const leftMissing = Number.isNaN(leftTime);
+      const rightMissing = Number.isNaN(rightTime);
+
+      if (leftMissing && rightMissing) return 0;
+      if (leftMissing) return direction === 1 ? -1 : 1;
+      if (rightMissing) return direction === 1 ? 1 : -1;
+
+      return (leftTime - rightTime) * direction;
+    });
+  }
+
   return cards;
 }
 
@@ -6181,6 +6203,7 @@ export function RankboardApp() {
     const itemId = makeId("item");
     const newCard: CardEntry = {
       entryId: makeId("entry"),
+      addedAt: new Date().toISOString(),
       itemId,
       title,
       imageUrl,
@@ -7361,7 +7384,7 @@ function copyCardToDraft(card: CardEntry) {
     );
   }
 
-  function toggleColumnSortMode(columnId: string, mode: Extract<ColumnSortMode, "title-asc" | "title-desc">) {
+  function toggleColumnSortMode(columnId: string, mode: Exclude<ColumnSortMode, "manual">) {
     const column = columns.find((item) => item.id === columnId);
 
     if (!column) {
@@ -7683,7 +7706,7 @@ function copyCardToDraft(card: CardEntry) {
 
   function sortColumnCards(
     columnId: string,
-    mode: "title-asc" | "title-desc",
+    mode: Exclude<ColumnSortMode, "manual">,
   ) {
     toggleColumnSortMode(columnId, mode);
   }
@@ -16029,7 +16052,7 @@ function BoardColumn({
   onOpenPairwiseQuiz: () => void;
   onSortCards: (
     columnId: string,
-    mode: "title-asc" | "title-desc",
+    mode: Exclude<ColumnSortMode, "manual">,
   ) => void;
   isMenuOpen: boolean;
   isSortMenuOpen: boolean;
@@ -16442,6 +16465,38 @@ function BoardColumn({
                                 enabled={getColumnSortMode(column) === "title-desc"}
                                 isDarkMode={isDarkMode}
                                 onClick={() => onSortCards(column.id, "title-desc")}
+                              />
+                            </div>
+                            <div
+                              className={clsx(
+                                "flex items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition",
+                                isDarkMode
+                                  ? "text-white hover:bg-white/10"
+                                  : "text-slate-700 hover:bg-slate-100",
+                              )}
+                            >
+                              <span>Newest first</span>
+                              <ToggleSwitch
+                                ariaLabel={`Toggle newest-first sort for ${column.title}`}
+                                enabled={getColumnSortMode(column) === "added-desc"}
+                                isDarkMode={isDarkMode}
+                                onClick={() => onSortCards(column.id, "added-desc")}
+                              />
+                            </div>
+                            <div
+                              className={clsx(
+                                "flex items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition",
+                                isDarkMode
+                                  ? "text-white hover:bg-white/10"
+                                  : "text-slate-700 hover:bg-slate-100",
+                              )}
+                            >
+                              <span>Oldest first</span>
+                              <ToggleSwitch
+                                ariaLabel={`Toggle oldest-first sort for ${column.title}`}
+                                enabled={getColumnSortMode(column) === "added-asc"}
+                                isDarkMode={isDarkMode}
+                                onClick={() => onSortCards(column.id, "added-asc")}
                               />
                             </div>
                           </div>
