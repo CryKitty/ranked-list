@@ -9534,6 +9534,7 @@ function copyCardToDraft(card: CardEntry) {
   }
 
   function openSeriesScrapeModal(scopeColumnId?: string) {
+    setOpenColumnMenuId(null);
     setSeriesScrapeScopeColumnId(scopeColumnId);
     setSeriesScrapeSuggestions([]);
     setIsSeriesScrapeModalOpen(true);
@@ -9686,6 +9687,7 @@ function copyCardToDraft(card: CardEntry) {
   }
 
   function openThumbnailScrapeModal(scopeColumnId?: string) {
+    setOpenColumnMenuId(null);
     setThumbnailScrapeScopeColumnId(scopeColumnId);
     setThumbnailScrapeSuggestions([]);
     setIsThumbnailScrapeModalOpen(true);

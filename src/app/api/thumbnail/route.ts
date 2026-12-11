@@ -21,7 +21,76 @@ type ScoredCandidate = ThumbnailCandidate & {
   // ("Dune" is the landform article). Its Wikidata short description gives
   // it away; demote those below same-tier media candidates.
   wrongDomain?: boolean;
+  title?: string;
+  // The query names a specific version — a remake, a subtitle, a numbered
+  // sequel — and this candidate's title shares none of those distinguishing
+  // tokens, so it is most likely art for a different entry in the series
+  // (the original KOTOR's art for the KOTOR Remake card). Suspects sink
+  // below every clean candidate.
+  suspect?: boolean;
 };
+
+const QUALIFIER_WORDS = new Set([
+  "remake",
+  "remaster",
+  "remastered",
+  "reboot",
+  "reimagining",
+  "definitive",
+  "anniversary",
+  "collection",
+  "edition",
+]);
+
+function tokenize(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter(Boolean);
+}
+
+// The tokens that distinguish THIS entry from its franchise siblings: any
+// qualifier word in the title, any token containing a digit (C2135,
+// BioShock 2), and the subtitle tokens after a colon that don't already
+// appear in the base title (Memento Mori in "Bioshock: Memento Mori").
+function distinguishingTokens(query: string) {
+  const tokens = tokenize(query);
+  const result = new Set<string>();
+
+  for (const token of tokens) {
+    if (QUALIFIER_WORDS.has(token) || /\d/.test(token)) {
+      result.add(token);
+    }
+  }
+
+  const colonIndex = query.indexOf(":");
+  if (colonIndex >= 0) {
+    const baseTokens = new Set(tokenize(query.slice(0, colonIndex)));
+    const stopwords = new Set(["the", "of", "a", "an", "and"]);
+    for (const token of tokenize(query.slice(colonIndex + 1))) {
+      if (!baseTokens.has(token) && !stopwords.has(token) && token.length >= 3) {
+        result.add(token);
+      }
+    }
+  }
+
+  return result;
+}
+
+function isSuspect(query: string, candidateTitle: string | undefined, distinguishing: Set<string>) {
+  if (distinguishing.size === 0 || !candidateTitle) {
+    return false;
+  }
+
+  const candidateTokens = new Set(tokenize(candidateTitle));
+  for (const token of distinguishing) {
+    if (candidateTokens.has(token)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const WRONG_DOMAIN_PATTERN =
   /\b(hill|river|lake|mountain|volcano|glacier|island|peninsula|valley|desert|species|genus|village|town|commune|municipality|asteroid|crater|protein|enzyme|chemical|railway station|footballer|cricketer|politician)\b/i;
@@ -30,7 +99,8 @@ const MEDIA_DOMAIN_PATTERN = /\b(film|novel|video game|television|album|song|ser
 function sourcePriority(source: string) {
   if (source === "Steam") return 0;
   if (source.startsWith("Apple")) return 1;
-  return 2;
+  if (source === "Web") return 2;
+  return 3;
 }
 
 function titleMatch(query: string, candidateTitle: string | undefined): 0 | 1 | 2 {
@@ -123,7 +193,7 @@ async function wikipediaCandidates(query: string): Promise<ScoredCandidate[]> {
         const source = page.original?.source;
 
         if (source && (page.original?.width ?? 0) >= 250 && looksLikeArtwork(source)) {
-          return [{ url: source.split("?")[0], source: "Wikipedia", match, wrongDomain }];
+          return [{ url: source.split("?")[0], source: "Wikipedia", match, wrongDomain, title: page.title }];
         }
 
         // Posters and other non-free lead images have no free "original",
@@ -136,6 +206,7 @@ async function wikipediaCandidates(query: string): Promise<ScoredCandidate[]> {
             source: "Wikipedia",
             match,
             wrongDomain,
+            title: page.title,
           }];
         }
 
@@ -167,6 +238,7 @@ async function itunesCandidates(query: string): Promise<ScoredCandidate[]> {
               url: result.artworkUrl100.replace("100x100bb.jpg", "600x600bb.jpg"),
               source: media === "movie" ? "Apple Movies" : "Apple TV",
               match: titleMatch(query, result.trackName ?? result.collectionName),
+              title: result.trackName ?? result.collectionName,
             },
           ];
         });
@@ -199,7 +271,82 @@ async function steamCandidates(query: string): Promise<ScoredCandidate[]> {
       url: `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/header.jpg`,
       source: "Steam",
       match: titleMatch(query, item.name),
+      title: item.name,
     }));
+  } catch {
+    return [];
+  }
+}
+
+// Bing Images is the one source that sees brand-new announcements: its
+// index carries the press key art (official CDN, IGN, RPG Site) within
+// hours. The results page embeds each result's metadata as an
+// entity-encoded JSON blob in an "iusc" anchor's m attribute. The title
+// must be quoted and bare — unquoted multi-word queries fall apart
+// there, and extra terms like "wallpaper" collapse it to junk.
+const JUNK_IMAGE_HOSTS = [
+  "pngall.com",
+  "freepik.com",
+  "pngtree.com",
+  "rawpixel.com",
+  "clipart",
+  "freeiconspng.com",
+  "freepnglogos.com",
+  "pngimg.com",
+  "pixabay.com",
+];
+
+async function webImageCandidates(query: string): Promise<ScoredCandidate[]> {
+  try {
+    const searchUrl = `https://www.bing.com/images/search?q=${encodeURIComponent(`"${query}"`)}`;
+    const response = await fetch(searchUrl, {
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      },
+      signal: AbortSignal.timeout(9000),
+      next: { revalidate: 60 * 60 * 24 * 7 },
+    });
+
+    if (!response.ok) {
+      return [];
+    }
+
+    const pageHtml = await response.text();
+    const results: ScoredCandidate[] = [];
+    const attrPattern = /class="iusc"[^>]*?\sm="([^"]+)"/g;
+    let attrMatch: RegExpExecArray | null;
+
+    while ((attrMatch = attrPattern.exec(pageHtml)) !== null && results.length < 6) {
+      try {
+        const decoded = attrMatch[1]
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/&amp;/g, "&");
+        const meta = JSON.parse(decoded) as { murl?: string; t?: string };
+        const url = meta.murl ?? "";
+
+        if (!/\.(jpe?g|png|webp)([?#].*)?$/i.test(url)) {
+          continue;
+        }
+        if (JUNK_IMAGE_HOSTS.some((host) => url.toLowerCase().includes(host))) {
+          continue;
+        }
+
+        results.push({
+          url,
+          source: "Web",
+          match: titleMatch(query, meta.t),
+          title: meta.t,
+        });
+      } catch {
+        // One malformed blob shouldn't sink the rest.
+      }
+    }
+
+    return results;
   } catch {
     return [];
   }
@@ -212,14 +359,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Missing q parameter." }, { status: 400 });
   }
 
-  const [wikipedia, itunes, steam] = await Promise.all([
+  const [wikipedia, itunes, steam, web] = await Promise.all([
     wikipediaCandidates(query),
     itunesCandidates(query),
     steamCandidates(query),
+    webImageCandidates(query),
   ]);
 
+  const distinguishing = distinguishingTokens(query);
   const seen = new Set<string>();
-  const candidates = [...wikipedia, ...itunes, ...steam]
+  const candidates = [...wikipedia, ...itunes, ...steam, ...web]
+    .map((candidate) => ({
+      ...candidate,
+      suspect: isSuspect(query, candidate.title, distinguishing),
+    }))
     .filter((candidate) => {
       if (seen.has(candidate.url)) {
         return false;
@@ -228,16 +381,20 @@ export async function GET(request: NextRequest) {
       return true;
     })
     // Exact title matches first, then partial matches, then the rest.
-    // Within a tier, purpose-built artwork sources (Steam, Apple) beat
-    // Wikipedia: the "Hades" article is about the god, vase photo and all,
-    // and it ties the game's exact title match.
+    // Candidates missing the query's distinguishing tokens (remake,
+    // subtitle, number) sink below every clean candidate — they are
+    // almost always a sibling entry's art. Within a tier, purpose-built
+    // artwork sources (Steam, Apple) beat Wikipedia: the "Hades" article
+    // is about the god, vase photo and all, and it ties the game's exact
+    // title match.
     .sort(
       (a, b) =>
         b.match - a.match ||
+        Number(a.suspect ?? false) - Number(b.suspect ?? false) ||
         Number(a.wrongDomain ?? false) - Number(b.wrongDomain ?? false) ||
         sourcePriority(a.source) - sourcePriority(b.source),
     )
-    .slice(0, 4)
+    .slice(0, 5)
     .map(({ url, source }) => ({ url, source }));
 
   return NextResponse.json(
