@@ -9630,11 +9630,18 @@ function copyCardToDraft(card: CardEntry) {
 
     const suggestions = await Promise.all(
       cardsToInspect.map(async ({ columnId, columnTitle, card }) => {
-        const query = [card.title, card.series].map((part) => part.trim()).filter(Boolean).join(" ");
+        // Title only as the query: appending the series shifted the
+        // exact-title web search onto the wrong entry's art. The series
+        // rides along as context for the sources that tolerate it.
+        const params = new URLSearchParams({ q: card.title.trim() });
+        const series = card.series.trim();
+        if (series) {
+          params.set("series", series);
+        }
         let candidates: ThumbnailScrapeSuggestion["candidates"] = [];
 
         try {
-          const response = await fetch(`/api/thumbnail?q=${encodeURIComponent(query)}`);
+          const response = await fetch(`/api/thumbnail?${params.toString()}`);
           if (response.ok) {
             const data = (await response.json()) as { candidates?: ThumbnailScrapeSuggestion["candidates"] };
             candidates = data.candidates ?? [];
