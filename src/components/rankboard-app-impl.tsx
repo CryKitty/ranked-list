@@ -122,6 +122,7 @@ import {
   RankBadge,
   SeriesScrapeSuggestion,
   ShareDraft,
+  ThumbnailScrapeSuggestion,
   TierFilter,
   TierRowAddState,
   TierListConversionState,
@@ -2346,6 +2347,10 @@ export function RankboardApp() {
   const [isSeriesScrapeModalOpen, setIsSeriesScrapeModalOpen] = useState(false);
   const [isSeriesScrapeLoading, setIsSeriesScrapeLoading] = useState(false);
   const [seriesScrapeScopeColumnId, setSeriesScrapeScopeColumnId] = useState<string | undefined>(undefined);
+  const [thumbnailScrapeSuggestions, setThumbnailScrapeSuggestions] = useState<ThumbnailScrapeSuggestion[]>([]);
+  const [isThumbnailScrapeModalOpen, setIsThumbnailScrapeModalOpen] = useState(false);
+  const [isThumbnailScrapeLoading, setIsThumbnailScrapeLoading] = useState(false);
+  const [thumbnailScrapeScopeColumnId, setThumbnailScrapeScopeColumnId] = useState<string | undefined>(undefined);
   const [artworkPicker, setArtworkPicker] = useState<ArtworkPickerState | null>(null);
   const [pendingMirrorDelete, setPendingMirrorDelete] = useState<PendingMirrorDelete | null>(null);
   const [pendingMirrorUnlink, setPendingMirrorUnlink] = useState<{
@@ -2609,6 +2614,7 @@ export function RankboardApp() {
     isDuplicateCleanupModalOpen ||
     isTitleTidyModalOpen ||
     isSeriesScrapeModalOpen ||
+    isThumbnailScrapeModalOpen ||
     Boolean(artworkPicker) ||
     Boolean(pendingMirrorDelete) ||
     Boolean(pendingMirrorUnlink) ||
@@ -9613,6 +9619,146 @@ function copyCardToDraft(card: CardEntry) {
     }
   }
 
+  async function buildThumbnailScrapeSuggestions(scopeColumnId?: string) {
+    const scopedColumns = getSeriesScrapeScopedColumns(columns, scopeColumnId);
+    const cardsToInspect = scopedColumns.flatMap((column) =>
+      (cardsByColumn[column.id] ?? [])
+        .filter((card) => (scopeColumnId || !card.mirroredFromEntryId) && card.imageUrl.trim().length === 0)
+        .map((card) => ({ columnId: column.id, columnTitle: column.title, card })),
+    );
+
+    const suggestions = await Promise.all(
+      cardsToInspect.map(async ({ columnId, columnTitle, card }) => {
+        const query = [card.title, card.series].map((part) => part.trim()).filter(Boolean).join(" ");
+        let candidates: ThumbnailScrapeSuggestion["candidates"] = [];
+
+        try {
+          const response = await fetch(`/api/thumbnail?q=${encodeURIComponent(query)}`);
+          if (response.ok) {
+            const data = (await response.json()) as { candidates?: ThumbnailScrapeSuggestion["candidates"] };
+            candidates = data.candidates ?? [];
+          }
+        } catch {
+          candidates = [];
+        }
+
+        if (candidates.length === 0) {
+          return null;
+        }
+
+        return {
+          id: `${columnId}-${card.entryId}`,
+          columnId,
+          columnTitle,
+          entryId: card.entryId,
+          itemId: card.itemId,
+          title: card.title,
+          proposedImageUrl: candidates[0].url,
+          candidates,
+        } satisfies ThumbnailScrapeSuggestion;
+      }),
+    );
+
+    return suggestions.filter((suggestion): suggestion is ThumbnailScrapeSuggestion => Boolean(suggestion));
+  }
+
+  function buildThumbnailScrapeFallbackSuggestions(scopeColumnId?: string) {
+    const scopedColumns = getSeriesScrapeScopedColumns(columns, scopeColumnId);
+
+    return scopedColumns.flatMap((column) =>
+      (cardsByColumn[column.id] ?? []).flatMap((card) => {
+        if ((!scopeColumnId && card.mirroredFromEntryId) || card.imageUrl.trim().length > 0) {
+          return [];
+        }
+
+        return [{
+          id: `${column.id}-${card.entryId}`,
+          columnId: column.id,
+          columnTitle: column.title,
+          entryId: card.entryId,
+          itemId: card.itemId,
+          title: card.title,
+          proposedImageUrl: "",
+          candidates: [],
+        }];
+      }),
+    );
+  }
+
+  function openThumbnailScrapeModal(scopeColumnId?: string) {
+    setThumbnailScrapeScopeColumnId(scopeColumnId);
+    setThumbnailScrapeSuggestions([]);
+    setIsThumbnailScrapeModalOpen(true);
+    setIsThumbnailScrapeLoading(true);
+
+    void buildThumbnailScrapeSuggestions(scopeColumnId)
+      .then((suggestions) => {
+        setThumbnailScrapeSuggestions(suggestions);
+      })
+      .finally(() => {
+        setIsThumbnailScrapeLoading(false);
+      });
+  }
+
+  function updateThumbnailScrapeSuggestion(suggestionId: string, proposedImageUrl: string) {
+    setThumbnailScrapeSuggestions((current) =>
+      current.map((suggestion) =>
+        suggestion.id === suggestionId ? { ...suggestion, proposedImageUrl } : suggestion,
+      ),
+    );
+  }
+
+  function removeThumbnailScrapeSuggestion(suggestionId: string) {
+    setThumbnailScrapeSuggestions((current) => current.filter((suggestion) => suggestion.id !== suggestionId));
+  }
+
+  function applyThumbnailScrapeSuggestions() {
+    const suggestionUpdates = new Map(
+      thumbnailScrapeSuggestions
+        .filter((suggestion) => suggestion.proposedImageUrl.trim().length > 0)
+        .map((suggestion) => [suggestion.itemId, suggestion.proposedImageUrl.trim()]),
+    );
+
+    let nextStateSnapshot: Record<string, CardEntry[]> | null = null;
+
+    setCardsByColumn((current) => {
+      const nextState: Record<string, CardEntry[]> = {};
+
+      for (const [columnId, cards] of Object.entries(current)) {
+        nextState[columnId] = cards.map((card) => {
+          const nextImageUrl = suggestionUpdates.get(card.itemId);
+
+          if (!nextImageUrl) {
+            return card;
+          }
+
+          return {
+            ...card,
+            imageUrl: nextImageUrl,
+            imageStoragePath: undefined,
+            mobileBoardImageUrl: undefined,
+            mobileTierListImageUrl: undefined,
+          };
+        });
+      }
+
+      latestCardsByColumnRef.current = nextState;
+      nextStateSnapshot = nextState;
+      return nextState;
+    });
+
+    setIsThumbnailScrapeModalOpen(false);
+    setThumbnailScrapeSuggestions([]);
+    setThumbnailScrapeScopeColumnId(undefined);
+
+    if (nextStateSnapshot) {
+      void persistBoardState({ cardsByColumn: nextStateSnapshot });
+      queuePersistBoardState({ cardsByColumn: nextStateSnapshot });
+    } else {
+      queuePersistBoardState();
+    }
+  }
+
   async function handleImportTrelloBoard(
     event: React.ChangeEvent<HTMLInputElement>,
   ) {
@@ -9983,6 +10129,10 @@ function copyCardToDraft(card: CardEntry) {
                                 <button className={clsx("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold transition", isDarkMode ? "hover:bg-white/10" : "hover:bg-white")} onClick={() => { void openSeriesScrapeModal(); }} type="button">
                                   <WandSparkles className="h-4 w-4" />
                                   Series Scraper
+                                </button>
+                                <button className={clsx("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold transition", isDarkMode ? "hover:bg-white/10" : "hover:bg-white")} onClick={() => { void openThumbnailScrapeModal(); }} type="button">
+                                  <ImagePlus className="h-4 w-4" />
+                                  Thumbnail Scraper
                                 </button>
                                 {activeBoardLayout === "tier-list" ? (
                                   <>
@@ -11051,6 +11201,10 @@ function copyCardToDraft(card: CardEntry) {
                                 <WandSparkles className="h-4 w-4" />
                                 Series Scraper
                               </button>
+                              <button className={clsx("flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition", isDarkMode ? "hover:bg-white/10" : "hover:bg-white")} onClick={() => { void openThumbnailScrapeModal(); }} type="button">
+                                <ImagePlus className="h-4 w-4" />
+                                Thumbnail Scraper
+                              </button>
                               {activeBoardLayout === "tier-list" ? (
                                 <>
                                   <button className={clsx("flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition", isDarkMode ? "hover:bg-white/10" : "hover:bg-white")} onClick={syncKanbanCardsToTierListPool} type="button">
@@ -11649,6 +11803,10 @@ function copyCardToDraft(card: CardEntry) {
                                   <WandSparkles className="h-4 w-4" />
                                   Series Scraper
                                 </button>
+                                <button className={clsx("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold transition", isDarkMode ? "hover:bg-white/10" : "hover:bg-white")} onClick={() => { void openThumbnailScrapeModal(); }} type="button">
+                                  <ImagePlus className="h-4 w-4" />
+                                  Thumbnail Scraper
+                                </button>
                                 {activeBoardLayout === "tier-list" ? (
                                   <>
                                     <button className={clsx("flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold transition", isDarkMode ? "hover:bg-white/10" : "hover:bg-white")} onClick={syncKanbanCardsToTierListPool} type="button">
@@ -12140,6 +12298,9 @@ function copyCardToDraft(card: CardEntry) {
                           onOpenTitleTidy={() => openTitleTidyModal(column.id)}
                           onOpenSeriesScrape={() => {
                             void openSeriesScrapeModal(column.id);
+                          }}
+                          onOpenThumbnailScrape={() => {
+                            void openThumbnailScrapeModal(column.id);
                           }}
                           onDeleteColumn={deleteColumn}
                           onToggleBoardMirrorColumn={toggleBoardMirrorColumn}
@@ -14506,6 +14667,229 @@ function copyCardToDraft(card: CardEntry) {
           </div>
         ) : null}
 
+        {isThumbnailScrapeModalOpen ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+            onClick={() => {
+              setIsThumbnailScrapeModalOpen(false);
+              setThumbnailScrapeSuggestions([]);
+              setThumbnailScrapeScopeColumnId(undefined);
+            }}
+          >
+            <div
+              className={clsx(
+                "w-full max-w-4xl rounded-(--sorta-radius-32) border p-6 shadow-(--sorta-shadow-dialog)",
+                isDarkMode
+                  ? "border-white/10 bg-slate-900 text-slate-100"
+                  : "border-white/70 bg-white text-slate-950",
+              )}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className={clsx("text-3xl font-black", isDarkMode ? "text-white" : "text-slate-950")}>
+                    Thumbnail Scraper
+                  </h2>
+                  <p className={clsx("mt-1 text-sm", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                    Artwork found online for cards that have none. Pick a candidate or paste your own link, then apply.
+                  </p>
+                </div>
+                <button
+                  className={clsx(
+                    "rounded-full p-2 transition",
+                    isDarkMode
+                      ? "bg-white/10 text-slate-200 hover:bg-white/15"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200",
+                  )}
+                  onClick={() => {
+                    setIsThumbnailScrapeModalOpen(false);
+                    setThumbnailScrapeSuggestions([]);
+                    setIsThumbnailScrapeLoading(false);
+                    setThumbnailScrapeScopeColumnId(undefined);
+                  }}
+                  type="button"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="mt-6 max-h-[52vh] space-y-3 overflow-y-auto pr-1">
+                {isThumbnailScrapeLoading ? (
+                  <div
+                    className={clsx(
+                      "rounded-3xl border px-4 py-6 text-sm",
+                      isDarkMode ? "border-white/10 bg-slate-950/50 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600",
+                    )}
+                  >
+                    Looking up thumbnails...
+                  </div>
+                ) : thumbnailScrapeSuggestions.length === 0 ? (
+                  <div
+                    className={clsx(
+                      "rounded-3xl border px-4 py-6 text-sm",
+                      isDarkMode ? "border-white/10 bg-slate-950/50 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600",
+                    )}
+                  >
+                    <p>No thumbnails were found for cards missing artwork in this view.</p>
+                    <button
+                      className={clsx(
+                        "mt-4 inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold transition",
+                        isDarkMode
+                          ? "bg-white text-slate-950 hover:bg-slate-200"
+                          : "bg-slate-950 text-white hover:bg-slate-800",
+                      )}
+                      onClick={() => {
+                        setThumbnailScrapeSuggestions(buildThumbnailScrapeFallbackSuggestions(thumbnailScrapeScopeColumnId));
+                      }}
+                      type="button"
+                    >
+                      <Edit3 className="h-4 w-4" />
+                      Review Cards Manually
+                    </button>
+                  </div>
+                ) : (
+                  thumbnailScrapeSuggestions.map((suggestion) => {
+                    const sourceCard =
+                      Object.values(cardsByColumn)
+                        .flat()
+                        .find((card) => card.entryId === suggestion.entryId) ?? null;
+                    const previewCard = buildMaintenancePreviewCard(
+                      sourceCard ?? {
+                        entryId: suggestion.entryId,
+                        itemId: suggestion.itemId,
+                        title: suggestion.title,
+                        imageUrl: "",
+                      },
+                      {
+                        imageUrl: suggestion.proposedImageUrl,
+                        imageStoragePath: undefined,
+                        mobileBoardImageUrl: "",
+                        mobileTierListImageUrl: "",
+                      },
+                    );
+
+                    return (
+                      <div
+                        key={suggestion.id}
+                        className={clsx(
+                          "rounded-3xl border p-4",
+                          isDarkMode ? "border-white/10 bg-slate-950/50" : "border-slate-200 bg-slate-50/70",
+                        )}
+                      >
+                        <div className="flex flex-col gap-4 sm:flex-row">
+                          <MaintenancePreviewCard
+                            card={previewCard}
+                            collapseCards={activeBoardSettings.collapseCards}
+                            frontFieldDefinitions={activeBoardFieldDefinitions}
+                            isDarkMode={isDarkMode}
+                            showArtwork={shouldShowArtworkOnCards}
+                            showSeries={Boolean(seriesFieldDefinition?.showOnCardFront)}
+                            showTierHighlights={activeBoardSettings.showTierHighlights}
+                          />
+                          <div className="min-w-0 flex-1 space-y-3">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold">{suggestion.columnTitle}</p>
+                                <p className={clsx("truncate text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                                  {suggestion.title}
+                                </p>
+                              </div>
+                              <button
+                                className={clsx(
+                                  "rounded-full px-3 py-1.5 text-xs font-semibold transition",
+                                  isDarkMode ? "bg-white/10 text-white hover:bg-white/15" : "bg-white text-slate-700 hover:bg-slate-100",
+                                )}
+                                onClick={() => removeThumbnailScrapeSuggestion(suggestion.id)}
+                                type="button"
+                              >
+                                Skip
+                              </button>
+                            </div>
+                            {suggestion.candidates.length > 1 ? (
+                              <div className="flex flex-wrap gap-2">
+                                {suggestion.candidates.map((candidate) => (
+                                  <button
+                                    key={candidate.url}
+                                    className={clsx(
+                                      "overflow-hidden rounded-lg border-2 transition",
+                                      suggestion.proposedImageUrl === candidate.url
+                                        ? "border-amber-400"
+                                        : isDarkMode
+                                          ? "border-white/10 hover:border-white/40"
+                                          : "border-slate-200 hover:border-slate-400",
+                                    )}
+                                    onClick={() => updateThumbnailScrapeSuggestion(suggestion.id, candidate.url)}
+                                    title={`${candidate.source}: ${candidate.url}`}
+                                    type="button"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img alt={candidate.source} className="h-12 w-20 object-cover" src={candidate.url} />
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+                            <label className="block">
+                              <span className={clsx("mb-1 block text-xs font-semibold", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                                Image URL{suggestion.candidates.length > 0 ? ` · ${suggestion.candidates.find((candidate) => candidate.url === suggestion.proposedImageUrl)?.source ?? "Custom"}` : ""}
+                              </span>
+                              <input
+                                className={clsx(
+                                  "w-full rounded-xl border px-3 py-2 text-sm outline-none transition",
+                                  isDarkMode
+                                    ? "border-white/10 bg-slate-950/60 text-slate-100 placeholder:text-slate-500 focus:border-white/40"
+                                    : "border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-slate-400",
+                                )}
+                                name={`thumbnail-scrape-${suggestion.id}`}
+                                onChange={(event) => updateThumbnailScrapeSuggestion(suggestion.id, event.target.value)}
+                                placeholder="https://…"
+                                type="url"
+                                value={suggestion.proposedImageUrl}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="mt-6 flex flex-wrap gap-3">
+                <button
+                  className={clsx(
+                    "inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold transition",
+                    isDarkMode
+                      ? "bg-white text-slate-950 hover:bg-slate-200"
+                      : "bg-slate-950 text-white hover:bg-slate-800",
+                  )}
+                  onClick={applyThumbnailScrapeSuggestions}
+                  type="button"
+                >
+                  <ImagePlus className="h-4 w-4" />
+                  Apply Changes
+                </button>
+                <button
+                  className={clsx(
+                    "rounded-2xl border px-4 py-3 text-sm font-semibold transition",
+                    isDarkMode
+                      ? "border-white/10 bg-slate-950 text-slate-200 hover:border-white/40"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-950",
+                  )}
+                  onClick={() => {
+                    setIsThumbnailScrapeModalOpen(false);
+                    setThumbnailScrapeSuggestions([]);
+                    setIsThumbnailScrapeLoading(false);
+                    setThumbnailScrapeScopeColumnId(undefined);
+                  }}
+                  type="button"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {tierRowOptionsState && typeof document !== "undefined"
           ? createPortal(
               <div
@@ -15993,6 +16377,7 @@ function BoardColumn({
   onOpenMoveAll,
   onOpenTitleTidy,
   onOpenSeriesScrape,
+  onOpenThumbnailScrape,
   onDeleteColumn,
   onToggleBoardMirrorColumn,
   onToggleDontRank,
@@ -16070,6 +16455,7 @@ function BoardColumn({
   onOpenMoveAll: () => void;
   onOpenTitleTidy: () => void;
   onOpenSeriesScrape: () => void;
+  onOpenThumbnailScrape: () => void;
   onDeleteColumn: (columnId: string) => void;
   onToggleBoardMirrorColumn: (columnId: string) => void;
   onToggleDontRank: (columnId: string) => void;
@@ -16807,6 +17193,19 @@ function BoardColumn({
                             >
                               <WandSparkles className="h-4 w-4" />
                               Series Scraper
+                            </button>
+                            <button
+                              className={clsx(
+                                "flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition",
+                                isDarkMode
+                                  ? "text-white hover:bg-white/10"
+                                  : "text-slate-700 hover:bg-slate-100",
+                              )}
+                              onClick={onOpenThumbnailScrape}
+                              type="button"
+                            >
+                              <ImagePlus className="h-4 w-4" />
+                              Thumbnail Scraper
                             </button>
                           </div>
                         ) : null}
