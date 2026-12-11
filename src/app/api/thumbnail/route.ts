@@ -78,8 +78,21 @@ function distinguishingTokens(query: string) {
   return result;
 }
 
+const EVENT_TITLE_PATTERN =
+  /\b(game awards|summer game fest|nintendo direct|state of play|xbox showcase|playstation showcase|the game awards)\b/i;
+
 function isSuspect(query: string, candidateTitle: string | undefined, distinguishing: Set<string>) {
-  if (distinguishing.size === 0 || !candidateTitle) {
+  if (!candidateTitle) {
+    return false;
+  }
+
+  // Art OF the announcement event (the Game Awards key art keeps showing
+  // up for games revealed there) is never art OF the game.
+  if (EVENT_TITLE_PATTERN.test(candidateTitle) && !EVENT_TITLE_PATTERN.test(query)) {
+    return true;
+  }
+
+  if (distinguishing.size === 0) {
     return false;
   }
 
@@ -267,12 +280,20 @@ async function steamCandidates(query: string): Promise<ScoredCandidate[]> {
       })
       .slice(0, 2);
 
-    return items.map((item) => ({
-      url: `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/header.jpg`,
-      source: "Steam",
-      match: titleMatch(query, item.name),
-      title: item.name,
-    }));
+    return items.flatMap((item) => [
+      {
+        url: `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/header.jpg`,
+        source: "Steam",
+        match: titleMatch(query, item.name),
+        title: item.name,
+      },
+      {
+        url: `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/library_600x900.jpg`,
+        source: "Steam",
+        match: titleMatch(query, item.name),
+        title: item.name,
+      },
+    ]);
   } catch {
     return [];
   }
@@ -319,7 +340,7 @@ async function webImageCandidates(query: string): Promise<ScoredCandidate[]> {
     const attrPattern = /class="iusc"[^>]*?\sm="([^"]+)"/g;
     let attrMatch: RegExpExecArray | null;
 
-    while ((attrMatch = attrPattern.exec(pageHtml)) !== null && results.length < 6) {
+    while ((attrMatch = attrPattern.exec(pageHtml)) !== null && results.length < 10) {
       try {
         const decoded = attrMatch[1]
           .replace(/&quot;/g, '"')
@@ -352,6 +373,28 @@ async function webImageCandidates(query: string): Promise<ScoredCandidate[]> {
   }
 }
 
+// A candidate that 404s or refuses the fetch is worse than no candidate:
+// it renders as a broken-image chip and, as the default pick, a card with
+// a dead URL. Announced-but-unreleased games are the common case — the
+// KOTOR Remake has a Steam page but no capsule art at all yet. Validate
+// before returning; the artwork proxy fetches the same way, so a URL that
+// passes here will load there too.
+async function isLiveImage(url: string) {
+  try {
+    const response = await fetch(url, {
+      headers: { "User-Agent": "Sorta Thumbnail Scraper (personal ranking board)" },
+      signal: AbortSignal.timeout(4500),
+      redirect: "follow",
+    });
+    const contentType = response.headers.get("content-type") ?? "";
+    // Drain nothing: cancel the body right away, headers are enough.
+    void response.body?.cancel().catch(() => undefined);
+    return response.ok && contentType.startsWith("image/");
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(request: NextRequest) {
   const query = request.nextUrl.searchParams.get("q")?.trim();
 
@@ -359,9 +402,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Missing q parameter." }, { status: 400 });
   }
 
+  // The series helps encyclopedia/store searches disambiguate, but it
+  // poisons the exact-title web search (and Steam's), so only the
+  // tolerant sources get the extra context.
+  const series = request.nextUrl.searchParams.get("series")?.trim();
+  const contextQuery =
+    series && !query.toLowerCase().includes(series.toLowerCase()) ? `${query} ${series}` : query;
+
   const [wikipedia, itunes, steam, web] = await Promise.all([
-    wikipediaCandidates(query),
-    itunesCandidates(query),
+    wikipediaCandidates(contextQuery),
+    itunesCandidates(contextQuery),
     steamCandidates(query),
     webImageCandidates(query),
   ]);
@@ -394,11 +444,16 @@ export async function GET(request: NextRequest) {
         Number(a.wrongDomain ?? false) - Number(b.wrongDomain ?? false) ||
         sourcePriority(a.source) - sourcePriority(b.source),
     )
+    .slice(0, 8);
+
+  const liveFlags = await Promise.all(candidates.map((candidate) => isLiveImage(candidate.url)));
+  const liveCandidates = candidates
+    .filter((_, index) => liveFlags[index])
     .slice(0, 5)
     .map(({ url, source }) => ({ url, source }));
 
   return NextResponse.json(
-    { candidates },
+    { candidates: liveCandidates },
     {
       headers: {
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
