@@ -439,8 +439,13 @@ export async function GET(request: NextRequest) {
     // title match.
     .sort(
       (a, b) =>
-        b.match - a.match ||
+        // Identity before relevance: a candidate that fails the
+        // distinguishing-token check is the wrong entry's art no matter
+        // how strongly its title otherwise matches (the original
+        // BioShock's cover out-matches remake-announcement coverage for
+        // a "Bioshock Remake" card, and it is still the wrong art).
         Number(a.suspect ?? false) - Number(b.suspect ?? false) ||
+        b.match - a.match ||
         Number(a.wrongDomain ?? false) - Number(b.wrongDomain ?? false) ||
         sourcePriority(a.source) - sourcePriority(b.source),
     )
