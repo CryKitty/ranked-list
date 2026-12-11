@@ -1,5 +1,5 @@
 export type ColumnType = "ranked" | "wishlist";
-export type ColumnSortMode = "manual" | "title-asc" | "title-desc";
+export type ColumnSortMode = "manual" | "title-asc" | "title-desc" | "added-desc" | "added-asc";
 export type BoardLayout = "board" | "tier-list";
 
 export type CardFieldType = "short_text" | "long_text" | "date" | "select";
@@ -78,6 +78,7 @@ export type CardEntry = {
   notes?: string;
   customFieldValues?: Record<string, string>;
   mirroredFromEntryId?: string;
+  addedAt?: string;
 };
 
 export type ColumnDefinition = {

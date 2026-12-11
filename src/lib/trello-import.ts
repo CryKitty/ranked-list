@@ -38,6 +38,16 @@ export type ImportedBoard = {
   cardsByColumn: Record<string, CardEntry[]>;
 };
 
+function trelloCardCreatedAt(cardId: string) {
+  // A Trello card id is a Mongo ObjectId: its first 8 hex digits are the
+  // creation time in seconds since the Unix epoch.
+  if (/^[0-9a-f]{24}$/i.test(cardId)) {
+    return new Date(parseInt(cardId.slice(0, 8), 16) * 1000).toISOString();
+  }
+
+  return new Date().toISOString();
+}
+
 function slugify(value: string) {
   return value
     .toLowerCase()
@@ -162,6 +172,7 @@ export function parseTrelloBoardExport(rawText: string): ImportedBoard {
 
     const mappedCards = listCards.map((card) => ({
       entryId: `entry-${card.id}`,
+      addedAt: trelloCardCreatedAt(card.id),
       itemId: slugify(card.name.trim()) || card.id,
       title: card.name.trim() || "Untitled Game",
       imageUrl: pickAttachmentUrl(card.attachments),
