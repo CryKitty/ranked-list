@@ -319,28 +319,45 @@ const JUNK_IMAGE_HOSTS = [
 
 async function webImageCandidates(query: string): Promise<ScoredCandidate[]> {
   try {
-    const searchUrl = `https://www.bing.com/images/search?q=${encodeURIComponent(`"${query}"`)}`;
-    const response = await fetch(searchUrl, {
-      headers: {
-        Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": "en-US,en;q=0.9",
-        "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-      },
-      signal: AbortSignal.timeout(9000),
-      next: { revalidate: 60 * 60 * 24 * 7 },
-    });
+    // Two query forms, unioned: the quoted bare title is the reliable
+    // form, but Bing's result set varies per request and the quoted
+    // pass alone sometimes misses the announcement coverage entirely
+    // (the "Bioshock Remake" card's remake art only surfaced in the
+    // unquoted pass). The unquoted form's first-word junk sinks on
+    // title match in the shared ranking.
+    const fetchForm = async (form: string) => {
+      try {
+        const response = await fetch(
+          `https://www.bing.com/images/search?q=${encodeURIComponent(form)}`,
+          {
+            headers: {
+              Accept: "text/html,application/xhtml+xml",
+              "Accept-Language": "en-US,en;q=0.9",
+              "User-Agent":
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+            },
+            signal: AbortSignal.timeout(9000),
+          },
+        );
+        return response.ok ? await response.text() : "";
+      } catch {
+        return "";
+      }
+    };
 
-    if (!response.ok) {
+    const [quotedHtml, plainHtml] = await Promise.all([fetchForm(`"${query}"`), fetchForm(query)]);
+    const pageHtml = `${quotedHtml}\n${plainHtml}`;
+
+    if (!pageHtml.trim()) {
       return [];
     }
 
-    const pageHtml = await response.text();
     const results: ScoredCandidate[] = [];
+    const seenUrls = new Set<string>();
     const attrPattern = /class="iusc"[^>]*?\sm="([^"]+)"/g;
     let attrMatch: RegExpExecArray | null;
 
-    while ((attrMatch = attrPattern.exec(pageHtml)) !== null && results.length < 10) {
+    while ((attrMatch = attrPattern.exec(pageHtml)) !== null && results.length < 16) {
       try {
         const decoded = attrMatch[1]
           .replace(/&quot;/g, '"')
@@ -355,6 +372,10 @@ async function webImageCandidates(query: string): Promise<ScoredCandidate[]> {
         if (JUNK_IMAGE_HOSTS.some((host) => url.toLowerCase().includes(host))) {
           continue;
         }
+        if (seenUrls.has(url)) {
+          continue;
+        }
+        seenUrls.add(url);
 
         results.push({
           url,
