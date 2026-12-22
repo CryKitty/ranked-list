@@ -16899,7 +16899,7 @@ function BoardColumn({
                         />
                         <div
                           className={clsx(
-                            "absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border p-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-[0_-18px_40px_rgba(15,23,42,0.24)] motion-safe:animate-[mobile-action-panel-rise_240ms_cubic-bezier(0.22,1,0.36,1)] min-[600px]:inset-x-auto min-[600px]:bottom-4 min-[600px]:left-1/2 min-[600px]:w-[24rem] min-[600px]:-translate-x-1/2 min-[600px]:rounded-[26px]",
+                            "absolute bottom-4 left-1/2 max-h-[80dvh] w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-[26px] border p-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] shadow-[0_18px_40px_rgba(15,23,42,0.24)]",
                             isDarkMode
                               ? "border-white/10 bg-slate-900"
                               : "border-slate-200 bg-white",
