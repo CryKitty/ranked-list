@@ -79,6 +79,7 @@ function extractCardFromRows(item: NormalizedItemRow, entry: NormalizedEntryRow)
     customFieldValues: item.custom_field_values ?? {},
     mirroredFromEntryId: entry.mirrored_from_client_id ?? undefined,
     addedAt: typeof metadata.addedAt === "string" ? metadata.addedAt : undefined,
+    upNext: metadata.upNext === true ? true : undefined,
   };
 }
 
@@ -347,6 +348,7 @@ export async function syncNormalizedBoards(
         mobileBoardImageUrl: card.mobileBoardImageUrl || null,
         mobileTierListImageUrl: card.mobileTierListImageUrl || null,
         addedAt: card.addedAt || null,
+        upNext: card.upNext || null,
       },
     }));
 
