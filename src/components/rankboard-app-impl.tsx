@@ -2256,6 +2256,9 @@ export function RankboardApp() {
   const [openColumnMaintenanceMenuId, setOpenColumnMaintenanceMenuId] = useState<string | null>(null);
   const [columnTierFilters, setColumnTierFilters] = useState<Record<string, TierFilter>>({});
   const [columnUpNextFilters, setColumnUpNextFilters] = useState<Record<string, boolean>>({});
+  const [columnSearchTerms, setColumnSearchTerms] = useState<Record<string, string>>({});
+  const [isBoardSearchOpen, setIsBoardSearchOpen] = useState(false);
+  const [pendingUndoLabel, setPendingUndoLabel] = useState<string | null>(null);
   const [hasLoadedPersistedState, setHasLoadedPersistedState] = useState(false);
   const [hasLoadedRemoteState, setHasLoadedRemoteState] = useState(false);
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null);
@@ -2320,7 +2323,7 @@ export function RankboardApp() {
 
     const timeout = window.setTimeout(() => {
       setDebouncedSearchTerm(searchTerm);
-    }, 2000);
+    }, 250);
 
     return () => window.clearTimeout(timeout);
   }, [searchTerm]);
@@ -7729,6 +7732,28 @@ function copyCardToDraft(card: CardEntry) {
     }));
   }
 
+  function setColumnSearchTerm(columnId: string, value: string) {
+    setColumnSearchTerms((current) => ({
+      ...current,
+      [columnId]: value,
+    }));
+  }
+
+  // Undo gets a confirmation: the header button sits where a thumb
+  // lands, and a mis-tap used to silently rewind the board. The
+  // dialog names the exact change about to be undone.
+  function requestUndo() {
+    const previous = history[history.length - 1];
+    if (previous) {
+      setPendingUndoLabel(previous.label);
+    }
+  }
+
+  function confirmUndo() {
+    setPendingUndoLabel(null);
+    handleUndo();
+  }
+
   function setColumnTierFilter(columnId: string, tierFilter: TierFilter) {
     setColumnTierFilters((current) => ({
       ...current,
@@ -9937,6 +9962,100 @@ function copyCardToDraft(card: CardEntry) {
           </button>
         ) : null}
       </div>
+      {pendingUndoLabel ? (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div
+            className={clsx(
+              "w-[min(92vw,22rem)] rounded-[26px] border p-5 shadow-[0_24px_60px_rgba(19,27,68,0.3)]",
+              isDarkMode ? "border-white/10 bg-slate-900 text-slate-100" : "border-slate-200 bg-white text-slate-900",
+            )}
+            role="alertdialog"
+            aria-label="Confirm undo"
+          >
+            <h2 className="text-base font-bold">Undo this change?</h2>
+            <p className={clsx("mt-2 text-sm", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+              This will undo: <span className="font-semibold">{pendingUndoLabel}</span>.
+            </p>
+            <div className="mt-5 flex gap-3">
+              <button
+                className={clsx(
+                  "inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold transition",
+                  isDarkMode ? "bg-white text-slate-950 hover:bg-slate-200" : "bg-slate-950 text-white hover:bg-slate-800",
+                )}
+                onClick={confirmUndo}
+                type="button"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Undo
+              </button>
+              <button
+                className={clsx(
+                  "inline-flex flex-1 items-center justify-center rounded-2xl border px-4 py-3 text-sm font-semibold transition",
+                  isDarkMode ? "border-white/10 text-slate-200 hover:border-white/40" : "border-slate-200 text-slate-700 hover:border-slate-950",
+                )}
+                onClick={() => setPendingUndoLabel(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {isBoardSearchOpen ? (
+        <div
+          className={clsx(
+            "fixed inset-x-3 top-[calc(env(safe-area-inset-top)+6.75rem)] z-[290] rounded-[26px] border p-3 shadow-[0_24px_60px_rgba(19,27,68,0.24)] backdrop-blur lg:hidden",
+            isDarkMode ? "border-white/10 bg-slate-900/95 text-slate-100" : "border-white/80 bg-white/95 text-slate-900",
+          )}
+        >
+          <div className="flex items-center justify-between px-1 pb-2">
+            <p className={clsx("text-[11px] font-semibold uppercase tracking-[0.22em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+              Search all columns
+            </p>
+            <button
+              aria-label="Close search"
+              className={clsx(
+                "inline-flex h-7 w-7 items-center justify-center rounded-full transition",
+                isDarkMode ? "text-slate-400 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
+              )}
+              onClick={() => setIsBoardSearchOpen(false)}
+              type="button"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="relative">
+            <input
+              aria-label="Search all columns"
+              autoFocus
+              className={clsx(
+                "w-full rounded-2xl border py-3 pl-4 pr-11 outline-none transition",
+                isDarkMode
+                  ? "border-white/10 bg-slate-950/60 text-white placeholder:text-slate-500 focus:border-white/40"
+                  : "border-slate-200 bg-white text-slate-950 placeholder:text-slate-400 focus:border-slate-950",
+              )}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search title or series"
+              type="text"
+              value={searchTerm}
+            />
+            {searchTerm ? (
+              <button
+                aria-label="Clear search"
+                className={clsx(
+                  "absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full transition",
+                  isDarkMode ? "text-slate-400 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
+                )}
+                onClick={() => setSearchTerm("")}
+                type="button"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       <main
         className={clsx(
           "mx-auto flex h-dvh min-h-0 w-full max-w-[1700px] flex-col gap-3 overflow-hidden px-0 pb-[calc(env(safe-area-inset-bottom)+0.1rem)] pt-4 sm:min-h-dvh sm:gap-6 sm:overflow-visible sm:px-6 sm:pb-[calc(env(safe-area-inset-bottom)+0.25rem)] sm:pt-6 lg:px-8",
@@ -10007,7 +10126,7 @@ function copyCardToDraft(card: CardEntry) {
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-950 disabled:border-slate-200 disabled:text-slate-400",
                   )}
                   disabled={history.length === 0}
-                  onClick={handleUndo}
+                  onClick={requestUndo}
                   type="button"
                 >
                   <RotateCcw className="h-4 w-4" />
@@ -10832,99 +10951,6 @@ function copyCardToDraft(card: CardEntry) {
                           </div>
                         ) : null}
 
-                        {!activeMobileActionsSubmenu || activeMobileActionsSubmenu === "search" ? (
-                        <div className="relative order-[2]" data-mobile-actions-submenu-root="true">
-                          <button
-                            aria-label="Search"
-                            className={clsx(
-                              mobileActionPillClassName,
-                              isMobileSearchMenuOpen && "motion-safe:animate-[mobile-action-button-travel_260ms_cubic-bezier(0.22,1,0.36,1)]",
-                            )}
-                            onClick={() => {
-                              setIsMobileSearchMenuOpen((current) => !current);
-                              setIsTransferMenuOpen(false);
-                              setIsCustomizationMenuOpen(false);
-                              setIsMaintenanceMenuOpen(false);
-                              setIsMobileQuickAddPanelOpen(false);
-                              setIsMobileQuickSharePanelOpen(false);
-                              setIsActionsMenuOpen(false);
-                            }}
-                            type="button"
-                            style={{
-                              width: mobileActionPillWidth,
-                              "--mobile-action-travel-offset": activeMobileActionTravelOffset,
-                            } as CSSProperties}
-                          >
-                            <Search className="absolute left-4 h-4 w-4" />
-                            <span>Search</span>
-                          </button>
-
-                          {isMobileSearchMenuOpen ? (
-                            <div
-                              className={clsx(
-                                "absolute bottom-[calc(100%+0.8rem)] left-1/2 z-[110] w-[min(calc(100vw-2.2rem),320px)] [translate:-50%_0] space-y-3 rounded-[26px] border p-3 shadow-[0_24px_60px_rgba(19,27,68,0.24)] backdrop-blur motion-safe:animate-[mobile-action-panel-rise_240ms_cubic-bezier(0.22,1,0.36,1)]",
-                                isDarkMode
-                                  ? "border-white/10 bg-slate-900/95 text-slate-100"
-                                  : "border-white/80 bg-white/95 text-slate-900",
-                              )}
-                            >
-                              <p className={clsx("px-1 text-[11px] font-semibold uppercase tracking-[0.22em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-                                Search
-                              </p>
-                              <div className="relative">
-                                <input
-                                  className={clsx(
-                                    "w-full rounded-2xl border py-3 pl-4 pr-11 outline-none transition",
-                                    isDarkMode
-                                      ? "border-white/10 bg-slate-950/60 text-white placeholder:text-slate-500 focus:border-white/40"
-                                      : "border-slate-200 bg-white text-slate-950 placeholder:text-slate-400 focus:border-slate-950",
-                                  )}
-                                  placeholder="Search title or series"
-                                  value={searchTerm}
-                                  onChange={(event) => {
-                                    setMobileFilterTrayMode("search");
-                                    setSearchTerm(event.target.value);
-                                  }}
-                                  onKeyDown={(event) => {
-                                    if (event.key === "Enter" && searchTerm.trim().length > 0) {
-                                      event.preventDefault();
-                                      commitMobileSearchInteraction("search");
-                                    }
-                                  }}
-                                />
-                                {searchTerm ? (
-                                  <button
-                                    aria-label="Clear search"
-                                    className={clsx(
-                                      "absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full transition",
-                                      isDarkMode
-                                        ? "text-slate-400 hover:bg-white/10 hover:text-white"
-                                        : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
-                                    )}
-                                    onClick={() => setSearchTerm("")}
-                                    type="button"
-                                  >
-                                    <X className="h-4 w-4" />
-                                  </button>
-                                ) : null}
-                              </div>
-                              <SeriesFilterButton
-                                allSeries={allSeries}
-                                currentSeriesFilter={seriesFilter}
-                                isDarkMode={isDarkMode}
-                                isOpen={isHeaderSeriesMenuOpen}
-                                menuPlacement="up"
-                                onSelect={(series) => {
-                                  setSeriesFilter(series);
-                                  commitMobileSearchInteraction("series");
-                                }}
-                                onToggle={() => setIsHeaderSeriesMenuOpen((current) => !current)}
-                              />
-                            </div>
-                          ) : null}
-                        </div>
-                        ) : null}
-
                         {!activeMobileActionsSubmenu || activeMobileActionsSubmenu === "customization" ? (
                         <div className="relative order-[4]" data-mobile-actions-submenu-root="true">
                           <button
@@ -11618,7 +11644,26 @@ function copyCardToDraft(card: CardEntry) {
                       </div>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2 lg:hidden">
+                  <div className="flex shrink-0 items-center gap-2 mr-[env(safe-area-inset-right)] min-[600px]:mr-[max(4.25rem,env(safe-area-inset-right))] lg:hidden">
+                    <div className="relative shrink-0">
+                      <button
+                        aria-label="Search board"
+                        className={clsx(
+                          "inline-flex h-[44px] w-[44px] items-center justify-center rounded-2xl border transition",
+                          isBoardSearchOpen || searchTerm
+                            ? isDarkMode
+                              ? "border-violet-300/60 bg-violet-300/20 text-violet-100"
+                              : "border-violet-300 bg-violet-100 text-violet-900"
+                            : isDarkMode
+                              ? "border-white/10 bg-slate-950/60 text-slate-100 hover:border-white/40"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-slate-950",
+                        )}
+                        onClick={() => setIsBoardSearchOpen((current) => !current)}
+                        type="button"
+                      >
+                        <Search className="h-4 w-4" />
+                      </button>
+                    </div>
                     <div className="relative shrink-0">
                       <button
                         aria-label={history.length === 0 ? "Nothing to undo" : "Undo"}
@@ -11629,7 +11674,7 @@ function copyCardToDraft(card: CardEntry) {
                             : "border-slate-200 bg-white text-slate-700 hover:border-slate-950 disabled:border-slate-200 disabled:text-slate-400",
                         )}
                         disabled={history.length === 0}
-                        onClick={handleUndo}
+                        onClick={requestUndo}
                         type="button"
                       >
                         <RotateCcw className="h-4 w-4" />
@@ -11704,7 +11749,7 @@ function copyCardToDraft(card: CardEntry) {
                           : "border-slate-200 bg-white text-slate-700 hover:border-slate-950 disabled:border-slate-200 disabled:text-slate-400",
                       )}
                       disabled={history.length === 0}
-                      onClick={handleUndo}
+                      onClick={requestUndo}
                       type="button"
                     >
                       <RotateCcw className="h-4 w-4" />
@@ -12249,6 +12294,8 @@ function copyCardToDraft(card: CardEntry) {
                           upNextActive={Boolean(columnUpNextFilters[column.id])}
                           upNextEntries={upNextEntries}
                           onToggleUpNext={toggleColumnUpNextFilter}
+                          columnSearchTerm={columnSearchTerms[column.id] ?? ""}
+                          onColumnSearchTermChange={setColumnSearchTerm}
                           currentSeriesFilter={seriesFilter}
                           filtering={filtering}
                           isEditingColumn={editingColumnId === column.id}
@@ -16404,6 +16451,8 @@ function BoardColumn({
   upNextActive,
   upNextEntries,
   onToggleUpNext,
+  columnSearchTerm,
+  onColumnSearchTermChange,
   currentSeriesFilter,
   filtering,
   isEditingColumn,
@@ -16475,6 +16524,8 @@ function BoardColumn({
   upNextActive: boolean;
   upNextEntries: UpNextEntry[];
   onToggleUpNext: (columnId: string) => void;
+  columnSearchTerm: string;
+  onColumnSearchTermChange: (columnId: string, value: string) => void;
   currentSeriesFilter: string;
   filtering: boolean;
   isEditingColumn: boolean;
@@ -16555,6 +16606,14 @@ function BoardColumn({
   const draggedCardIndex = isCardDragging
     ? tierFilteredCards.findIndex((card) => card.entryId === activeDragEntryId)
     : -1;
+  const [isColumnSearchOpen, setIsColumnSearchOpen] = useState(false);
+  const normalizedColumnSearch = columnSearchTerm.trim().toLowerCase();
+  const isColumnSearching = normalizedColumnSearch.length > 0;
+  const searchedCards = isColumnSearching
+    ? tierFilteredCards.filter((card) =>
+        `${card.title} ${card.series}`.toLowerCase().includes(normalizedColumnSearch),
+      )
+    : tierFilteredCards;
   const visibleCardCount = tierFilteredCards.length - (draggedCardIndex >= 0 ? 1 : 0);
 
   useEffect(() => {
@@ -16579,9 +16638,9 @@ function BoardColumn({
       window.cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
     };
-  }, [tierFilteredCards.length, upNextEntries.length, showUpNext, isMobileViewport, filtering, activeTierFilter, currentSeriesFilter, collapseCards, showArtworkOnCards, showSeriesOnCards]);
+  }, [tierFilteredCards.length, searchedCards.length, upNextEntries.length, showUpNext, isMobileViewport, filtering, activeTierFilter, currentSeriesFilter, collapseCards, showArtworkOnCards, showSeriesOnCards]);
 
-  if (!showUpNext && (filtering || isTierFiltering) && tierFilteredCards.length === 0) {
+  if (!showUpNext && !isColumnSearching && (filtering || isTierFiltering) && tierFilteredCards.length === 0) {
     return null;
   }
 
@@ -16696,7 +16755,29 @@ function BoardColumn({
             ) : (
               <>
                 <h2 className="flex h-10 w-full items-center truncate whitespace-nowrap pr-1 text-left text-base font-bold leading-none">{column.title}</h2>
-                <span aria-label={`${showUpNext ? upNextEntries.length : fullCards.length} cards`} className={clsx("text-sm font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>{showUpNext ? upNextEntries.length : fullCards.length}</span>
+                <span aria-label={`${showUpNext ? upNextEntries.length : isColumnSearching ? searchedCards.length : fullCards.length} cards`} className={clsx("text-sm font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>{showUpNext ? upNextEntries.length : isColumnSearching ? searchedCards.length : fullCards.length}</span>
+                <button
+                  aria-label={`Search in ${column.title}`}
+                  className={clsx(
+                    "mr-1 rounded-full p-2 transition",
+                    isColumnSearching || isColumnSearchOpen
+                      ? isDarkMode
+                        ? "bg-violet-300 text-violet-950"
+                        : "bg-violet-200 text-violet-900"
+                      : isDarkMode
+                        ? "bg-white/10 text-slate-200 hover:bg-white/20"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200",
+                  )}
+                  onClick={() => {
+                    if (isColumnSearching) {
+                      onColumnSearchTermChange(column.id, "");
+                    }
+                    setIsColumnSearchOpen((current) => !current);
+                  }}
+                  type="button"
+                >
+                  <Search className="h-4 w-4" />
+                </button>
                 <div className="group relative flex h-10 items-center justify-end" data-column-menu-root="true">
                   <div className="group/column-trigger relative inline-flex">
                     <button
@@ -16886,6 +16967,23 @@ function BoardColumn({
                             <div
                               className={clsx(
                                 "flex items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition",
+                                isDarkMode ? "text-white hover:bg-white/10" : "text-slate-700 hover:bg-slate-100",
+                              )}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <Clock className="h-4 w-4" />
+                                Up Next
+                              </span>
+                              <ToggleSwitch
+                                ariaLabel={`Toggle Up Next filter for ${column.title}`}
+                                enabled={showUpNext}
+                                isDarkMode={isDarkMode}
+                                onClick={() => onToggleUpNext(column.id)}
+                              />
+                            </div>
+                            <div
+                              className={clsx(
+                                "flex items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition",
                                 isDarkMode
                                   ? "text-white hover:bg-white/10"
                                   : "text-slate-700 hover:bg-slate-100",
@@ -16967,7 +17065,7 @@ function BoardColumn({
                               Filter
                             </span>
                             <span className="text-xs opacity-70">
-                              {showUpNext ? "Up Next" : activeTierFilter === "all" ? "All" : activeTierFilter.replace("top", "Top ")}
+                              {activeTierFilter === "all" ? "All" : activeTierFilter.replace("top", "Top ")}
                             </span>
                           </button>
                           {isFilterMenuOpen ? (
@@ -16979,16 +17077,6 @@ function BoardColumn({
                                   : "border-slate-200 bg-white",
                               )}
                             >
-                              <div className="flex items-center justify-between gap-2 rounded-xl px-3 py-2">
-                                <span className={clsx("text-sm", isDarkMode ? "text-white" : "text-slate-700")}>Up Next</span>
-                                <ToggleSwitch
-                                  ariaLabel={`Toggle Up Next filter for ${column.title}`}
-                                  enabled={showUpNext}
-                                  isDarkMode={isDarkMode}
-                                  onClick={() => onToggleUpNext(column.id)}
-                                />
-                              </div>
-                              <div className={clsx("my-1 h-px", isDarkMode ? "bg-white/10" : "bg-slate-200")} />
                               {(["all", "top10", "top15", "top20", "top30"] as TierFilter[]).map((tierOption) => (
                                 <button
                                   key={tierOption}
@@ -17305,6 +17393,39 @@ function BoardColumn({
         </div>
       </div>
 
+      {isColumnSearchOpen || isColumnSearching ? (
+        <div className="relative mt-2 pr-1">
+          <Search className={clsx("pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2", isDarkMode ? "text-slate-400" : "text-slate-500")} />
+          <input
+            aria-label={`Search in ${column.title}`}
+            autoFocus={isColumnSearchOpen}
+            className={clsx(
+              "w-full rounded-xl border py-2 pl-9 pr-9 text-sm outline-none transition",
+              isDarkMode
+                ? "border-white/10 bg-slate-950/60 text-white placeholder:text-slate-500 focus:border-white/40"
+                : "border-slate-200 bg-white text-slate-950 placeholder:text-slate-400 focus:border-slate-950",
+            )}
+            onChange={(event) => onColumnSearchTermChange(column.id, event.target.value)}
+            placeholder={`Search ${column.title}`}
+            type="text"
+            value={columnSearchTerm}
+          />
+          {isColumnSearching ? (
+            <button
+              aria-label={`Clear search in ${column.title}`}
+              className={clsx(
+                "absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full transition",
+                isDarkMode ? "text-slate-400 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
+              )}
+              onClick={() => onColumnSearchTermChange(column.id, "")}
+              type="button"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         ref={columnScrollRef}
         className={clsx(
@@ -17371,7 +17492,7 @@ function BoardColumn({
           WebkitOverflowScrolling: isCardDragging ? "auto" : columnCanScroll ? "touch" : "auto",
         }}
       >
-        {filtering || isTierFiltering || showUpNext ? (
+        {filtering || isTierFiltering || showUpNext || isColumnSearching ? (
           showUpNext ? (
             upNextEntries.length === 0 ? (
               <p className={clsx("px-3 py-4 text-sm", isDarkMode ? "text-slate-400" : "text-slate-500")}>
@@ -17400,7 +17521,11 @@ function BoardColumn({
                 </div>
               ))
             )
-          ) : tierFilteredCards.map((card, index) => (
+          ) : isColumnSearching && searchedCards.length === 0 ? (
+            <p className={clsx("px-3 py-4 text-sm", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+              No matches in this column.
+            </p>
+          ) : searchedCards.map((card, index) => (
             <div key={card.entryId} className={clsx("flex flex-col", collapseCards ? "gap-0" : "gap-1.5 sm:gap-3")}>
               <CardTile
                 card={card}
