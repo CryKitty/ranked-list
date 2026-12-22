@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Clapperboard,
+  Clock,
   ClipboardPaste,
   Copy,
   ImagePlus,
@@ -505,21 +506,6 @@ export function EditCardDialog({
             ) : null}
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <div className="grid gap-0.5">
-              <span className={clsx("text-sm font-medium", isDarkMode ? "text-slate-200" : "text-slate-700")}>Up Next</span>
-              <span className={clsx("text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-                Flag it, then pull it into any column with that column's Up Next filter.
-              </span>
-            </div>
-            <ToggleSwitch
-              ariaLabel="Toggle Up Next flag"
-              enabled={Boolean(editingCardDraft.upNext)}
-              isDarkMode={isDarkMode}
-              onClick={() => onUpNextChange(!editingCardDraft.upNext)}
-            />
-          </div>
-
           {shouldShowImageField ? (
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <ArtworkFieldInput
@@ -674,6 +660,16 @@ export function EditCardDialog({
                   <FieldSettingsPanel isDarkMode={isDarkMode} fieldDefinitions={activeBoardFieldDefinitions} onToggleField={onToggleFieldVisibility} />
                 </div>
               ) : null}
+            </div>
+            <div className="inline-flex items-center gap-2 self-center">
+              <Clock className={clsx("h-4 w-4", isDarkMode ? "text-slate-300" : "text-slate-600")} />
+              <span className={clsx("text-sm font-semibold", isDarkMode ? "text-slate-200" : "text-slate-700")}>Up Next</span>
+              <ToggleSwitch
+                ariaLabel="Toggle Up Next flag"
+                enabled={Boolean(editingCardDraft.upNext)}
+                isDarkMode={isDarkMode}
+                onClick={() => onUpNextChange(!editingCardDraft.upNext)}
+              />
             </div>
           </div>
         </form>

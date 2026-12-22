@@ -33,6 +33,7 @@ import {
   ArrowUpDown,
   BookOpen,
   Check,
+  Clock,
   CheckCheck,
   CircleDashed,
   Clapperboard,
@@ -18911,8 +18912,8 @@ function CardTile({
             </div>
           ) : null}
           {card.upNext ? (
-            <div className="rounded-full bg-violet-300 px-3 py-1 text-xs font-black text-violet-950">
-              Up Next
+            <div aria-label="Up Next" className="rounded-full bg-violet-300 p-1.5 text-violet-950" title="Up Next">
+              <Clock className="h-3.5 w-3.5" />
             </div>
           ) : null}
         </div>
