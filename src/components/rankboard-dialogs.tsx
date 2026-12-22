@@ -26,12 +26,14 @@ import {
   FieldDefinitionManager,
   FieldSettingsPanel,
   HoverLabelIconButton,
+  ToggleSwitch,
 } from "@/components/rankboard-fields";
 import type { BoardFieldDefinition, BoardLayout, ColumnDefinition } from "@/lib/types";
 
 type ArtworkFieldKind = "landscape" | "portrait";
 
 type CardEditorDraftLike = {
+  upNext?: boolean;
   title: string;
   imageUrl: string;
   imageStoragePath?: string;
@@ -330,6 +332,7 @@ export function EditCardDialog({
   editArtworkInputRef,
   onArtworkFileSelection,
   onNotesChange,
+  onUpNextChange,
   onCustomFieldChange,
   onResolveDuplicate,
   onMove,
@@ -383,6 +386,7 @@ export function EditCardDialog({
   editArtworkInputRef: RefObject<HTMLInputElement | null>;
   onArtworkFileSelection: (event: ChangeEvent<HTMLInputElement>) => void;
   onNotesChange: (value: string) => void;
+  onUpNextChange: (value: boolean) => void;
   onCustomFieldChange: (fieldId: string, value: string, type: BoardFieldDefinition["type"], dateFormat?: BoardFieldDefinition["dateFormat"]) => void;
   onResolveDuplicate: (action: "discard" | "update" | "duplicate") => void;
   onMove: () => void;
@@ -499,6 +503,21 @@ export function EditCardDialog({
                 />
               </label>
             ) : null}
+          </div>
+
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <div className="grid gap-0.5">
+              <span className={clsx("text-sm font-medium", isDarkMode ? "text-slate-200" : "text-slate-700")}>Up Next</span>
+              <span className={clsx("text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                Flag it, then pull it into any column with that column's Up Next filter.
+              </span>
+            </div>
+            <ToggleSwitch
+              ariaLabel="Toggle Up Next flag"
+              enabled={Boolean(editingCardDraft.upNext)}
+              isDarkMode={isDarkMode}
+              onClick={() => onUpNextChange(!editingCardDraft.upNext)}
+            />
           </div>
 
           {shouldShowImageField ? (

@@ -29,6 +29,7 @@ export type AddCardTarget = {
 };
 
 export type CardEditorDraft = {
+  upNext: boolean;
   title: string;
   imageUrl: string;
   imageStoragePath?: string;
@@ -222,4 +223,10 @@ export type BoardBackupSnapshot = {
 export type MobileAddCardTarget = {
   columnId: string;
   insertIndex: number;
+};
+
+export type UpNextEntry = {
+  card: CardEntry;
+  homeColumnTitle: string;
+  homeRank: number | null;
 };

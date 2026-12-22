@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   AutoScrollActivator,
@@ -106,6 +106,7 @@ import {
   BoardBackupSnapshot,
   CardDraft,
   CardEditorDraft,
+  UpNextEntry,
   ColumnEditorDraft,
   DuplicateCleanupSuggestion,
   MobileAddCardTarget,
@@ -1351,6 +1352,7 @@ async function openArtworkLookup(
 
 function createCardDraft(card: CardEntry): CardEditorDraft {
   return {
+    upNext: card.upNext ?? false,
     title: card.title,
     imageUrl: card.imageUrl,
     imageStoragePath: card.imageStoragePath,
@@ -2252,6 +2254,7 @@ export function RankboardApp() {
   const [openColumnColumnsMenuId, setOpenColumnColumnsMenuId] = useState<string | null>(null);
   const [openColumnMaintenanceMenuId, setOpenColumnMaintenanceMenuId] = useState<string | null>(null);
   const [columnTierFilters, setColumnTierFilters] = useState<Record<string, TierFilter>>({});
+  const [columnUpNextFilters, setColumnUpNextFilters] = useState<Record<string, boolean>>({});
   const [hasLoadedPersistedState, setHasLoadedPersistedState] = useState(false);
   const [hasLoadedRemoteState, setHasLoadedRemoteState] = useState(false);
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null);
@@ -7218,6 +7221,7 @@ function copyCardToDraft(card: CardEntry) {
 
     updateCardsForItem(editingCardItemId, (card) => ({
       ...card,
+      upNext: editingCardDraft.upNext || undefined,
       title,
       imageUrl,
       imageStoragePath,
@@ -7717,6 +7721,13 @@ function copyCardToDraft(card: CardEntry) {
     toggleColumnSortMode(columnId, mode);
   }
 
+  function toggleColumnUpNextFilter(columnId: string) {
+    setColumnUpNextFilters((current) => ({
+      ...current,
+      [columnId]: !current[columnId],
+    }));
+  }
+
   function setColumnTierFilter(columnId: string, tierFilter: TierFilter) {
     setColumnTierFilters((current) => ({
       ...current,
@@ -7726,6 +7737,32 @@ function copyCardToDraft(card: CardEntry) {
     setOpenColumnMenuId(null);
     setOpenColumnMirrorMenuId(null);
   }
+
+  // Every Up Next-flagged card on the board, in board order (columns
+  // left to right, cards top to bottom), deduped by item so a card and
+  // its mirror only appear once. Any column's Up Next filter pulls
+  // this whole pool into itself as a flat list.
+  const upNextEntries = useMemo<UpNextEntry[]>(() => {
+    const seenItemIds = new Set<string>();
+    const entries: UpNextEntry[] = [];
+
+    for (const column of columns) {
+      const columnCards = cardsByColumn[column.id] ?? [];
+      columnCards.forEach((card, index) => {
+        if (!card.upNext || seenItemIds.has(card.itemId)) {
+          return;
+        }
+        seenItemIds.add(card.itemId);
+        entries.push({
+          card,
+          homeColumnTitle: column.title,
+          homeRank: isRankedColumn(column) ? index + 1 : null,
+        });
+      });
+    }
+
+    return entries;
+  }, [cardsByColumn, columns]);
 
   function buildPairwiseQuizState(columnId: string, focusEntryId: string | null = null): PairwiseQuizState | null {
     const column = columns.find((item) => item.id === columnId);
@@ -12208,6 +12245,9 @@ function copyCardToDraft(card: CardEntry) {
                           activeBoardInsertTarget={activeBoardInsertTarget}
                           cards={visibleCards}
                           activeTierFilter={columnTierFilters[column.id] ?? "all"}
+                          upNextActive={Boolean(columnUpNextFilters[column.id])}
+                          upNextEntries={upNextEntries}
+                          onToggleUpNext={toggleColumnUpNextFilter}
                           currentSeriesFilter={seriesFilter}
                           filtering={filtering}
                           isEditingColumn={editingColumnId === column.id}
@@ -12632,6 +12672,11 @@ function copyCardToDraft(card: CardEntry) {
           onNotesChange={(value) =>
             setEditingCardDraft((current) =>
               current ? { ...current, notes: value } : current,
+            )
+          }
+          onUpNextChange={(value) =>
+            setEditingCardDraft((current) =>
+              current ? { ...current, upNext: value } : current,
             )
           }
           onOpenGifSearch={(field) => autofillEditingCardImageForField(field, "gif")}
@@ -16355,6 +16400,9 @@ function BoardColumn({
   activeBoardInsertTarget,
   cards,
   activeTierFilter,
+  upNextActive,
+  upNextEntries,
+  onToggleUpNext,
   currentSeriesFilter,
   filtering,
   isEditingColumn,
@@ -16423,6 +16471,9 @@ function BoardColumn({
   activeBoardInsertTarget: { columnId: string; insertIndex: number } | null;
   cards: CardEntry[];
   activeTierFilter: TierFilter;
+  upNextActive: boolean;
+  upNextEntries: UpNextEntry[];
+  onToggleUpNext: (columnId: string) => void;
   currentSeriesFilter: string;
   filtering: boolean;
   isEditingColumn: boolean;
@@ -16492,6 +16543,7 @@ function BoardColumn({
   const columnTouchYRef = useRef<number | null>(null);
   const [columnCanScroll, setColumnCanScroll] = useState(true);
   const isTierFiltering = activeTierFilter !== "all";
+  const showUpNext = upNextActive;
   const columnSeries = Array.from(new Set(fullCards.map((card) => card.series.trim()).filter(Boolean))).sort(compareTitlesForDisplay);
   const tierFilteredCards = cards.filter((card) => {
     const originalRank = isRankedColumn(column)
@@ -16526,9 +16578,9 @@ function BoardColumn({
       window.cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
     };
-  }, [tierFilteredCards.length, isMobileViewport, filtering, activeTierFilter, currentSeriesFilter, collapseCards, showArtworkOnCards, showSeriesOnCards]);
+  }, [tierFilteredCards.length, upNextEntries.length, showUpNext, isMobileViewport, filtering, activeTierFilter, currentSeriesFilter, collapseCards, showArtworkOnCards, showSeriesOnCards]);
 
-  if ((filtering || isTierFiltering) && tierFilteredCards.length === 0) {
+  if (!showUpNext && (filtering || isTierFiltering) && tierFilteredCards.length === 0) {
     return null;
   }
 
@@ -16643,7 +16695,7 @@ function BoardColumn({
             ) : (
               <>
                 <h2 className="flex h-10 w-full items-center truncate whitespace-nowrap pr-1 text-left text-base font-bold leading-none">{column.title}</h2>
-                <span aria-label={`${fullCards.length} cards`} className={clsx("text-sm font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>{fullCards.length}</span>
+                <span aria-label={`${showUpNext ? upNextEntries.length : fullCards.length} cards`} className={clsx("text-sm font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>{showUpNext ? upNextEntries.length : fullCards.length}</span>
                 <div className="group relative flex h-10 items-center justify-end" data-column-menu-root="true">
                   <div className="group/column-trigger relative inline-flex">
                     <button
@@ -16914,7 +16966,7 @@ function BoardColumn({
                               Filter
                             </span>
                             <span className="text-xs opacity-70">
-                              {activeTierFilter === "all" ? "All" : activeTierFilter.replace("top", "Top ")}
+                              {showUpNext ? "Up Next" : activeTierFilter === "all" ? "All" : activeTierFilter.replace("top", "Top ")}
                             </span>
                           </button>
                           {isFilterMenuOpen ? (
@@ -16926,6 +16978,16 @@ function BoardColumn({
                                   : "border-slate-200 bg-white",
                               )}
                             >
+                              <div className="flex items-center justify-between gap-2 rounded-xl px-3 py-2">
+                                <span className={clsx("text-sm", isDarkMode ? "text-white" : "text-slate-700")}>Up Next</span>
+                                <ToggleSwitch
+                                  ariaLabel={`Toggle Up Next filter for ${column.title}`}
+                                  enabled={showUpNext}
+                                  isDarkMode={isDarkMode}
+                                  onClick={() => onToggleUpNext(column.id)}
+                                />
+                              </div>
+                              <div className={clsx("my-1 h-px", isDarkMode ? "bg-white/10" : "bg-slate-200")} />
                               {(["all", "top10", "top15", "top20", "top30"] as TierFilter[]).map((tierOption) => (
                                 <button
                                   key={tierOption}
@@ -17308,8 +17370,36 @@ function BoardColumn({
           WebkitOverflowScrolling: isCardDragging ? "auto" : columnCanScroll ? "touch" : "auto",
         }}
       >
-        {filtering || isTierFiltering ? (
-          tierFilteredCards.map((card, index) => (
+        {filtering || isTierFiltering || showUpNext ? (
+          showUpNext ? (
+            upNextEntries.length === 0 ? (
+              <p className={clsx("px-3 py-4 text-sm", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                Nothing flagged Up Next yet. Open any card and turn on its Up Next switch.
+              </p>
+            ) : (
+              upNextEntries.map(({ card, homeColumnTitle, homeRank }, index) => (
+                <div key={card.entryId} className={clsx("flex flex-col", collapseCards ? "gap-0" : "gap-1.5 sm:gap-3")}>
+                  <CardTile
+                    card={card}
+                    collapseCards={collapseCards}
+                    isDarkMode={isDarkMode}
+                    showSeries={showSeriesOnCards}
+                    showArtwork={showArtworkOnCards}
+                    showTierHighlights={showTierHighlights}
+                    frontFieldDefinitions={frontFieldDefinitions}
+                    rankBadge={homeRank ? { value: homeRank } : null}
+                    secondaryRankBadge={{
+                      label: homeColumnTitle === column.title ? "Up Next" : homeColumnTitle,
+                      value: index + 1,
+                    }}
+                    clickToEdit
+                    mobileArtworkVariant={isMobileViewport ? "board" : undefined}
+                    onEdit={() => onEditCard(card)}
+                  />
+                </div>
+              ))
+            )
+          ) : tierFilteredCards.map((card, index) => (
             <div key={card.entryId} className={clsx("flex flex-col", collapseCards ? "gap-0" : "gap-1.5 sm:gap-3")}>
               <CardTile
                 card={card}
@@ -18818,6 +18908,11 @@ function CardTile({
           {secondaryRankBadge ? (
             <div className="rounded-full bg-slate-950/75 px-3 py-1 text-xs font-black text-white backdrop-blur">
               {`${secondaryRankBadge.label} ${secondaryRankBadge.value}`}
+            </div>
+          ) : null}
+          {card.upNext ? (
+            <div className="rounded-full bg-violet-300 px-3 py-1 text-xs font-black text-violet-950">
+              Up Next
             </div>
           ) : null}
         </div>

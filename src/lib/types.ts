@@ -79,6 +79,7 @@ export type CardEntry = {
   customFieldValues?: Record<string, string>;
   mirroredFromEntryId?: string;
   addedAt?: string;
+  upNext?: boolean;
 };
 
 export type ColumnDefinition = {
