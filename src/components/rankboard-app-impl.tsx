@@ -2471,16 +2471,15 @@ export function RankboardApp() {
   const effectiveSearchTerm = debouncedSearchTerm.trim();
   const filtering = effectiveSearchTerm.length > 0 || seriesFilter.length > 0;
   const hasActiveSearchInput = searchTerm.trim().length > 0 || effectiveSearchTerm.length > 0;
+  // The filter tray is series-only now: board search lives in the
+  // header (see the expanding search field), and letting an active
+  // search also summon this tray duplicated the search box.
   const activeMobileFilterTrayMode =
-    mobileFilterTrayMode === "search" && hasActiveSearchInput
-      ? "search"
-      : mobileFilterTrayMode === "series" && seriesFilter.length > 0
+    mobileFilterTrayMode === "series" && seriesFilter.length > 0
+      ? "series"
+      : seriesFilter.length > 0
         ? "series"
-        : hasActiveSearchInput
-          ? "search"
-          : seriesFilter.length > 0
-            ? "series"
-            : null;
+        : null;
   const mobileBoardLaneInset = "0.5rem";
   const sensors = useSensors(
     useSensor(MouseSensor, {
@@ -10002,60 +10001,6 @@ function copyCardToDraft(card: CardEntry) {
           </div>
         </div>
       ) : null}
-      {isBoardSearchOpen ? (
-        <div
-          className={clsx(
-            "fixed inset-x-3 top-[calc(env(safe-area-inset-top)+6.75rem)] z-[290] rounded-[26px] border p-3 shadow-[0_24px_60px_rgba(19,27,68,0.24)] backdrop-blur lg:hidden",
-            isDarkMode ? "border-white/10 bg-slate-900/95 text-slate-100" : "border-white/80 bg-white/95 text-slate-900",
-          )}
-        >
-          <div className="flex items-center justify-between px-1 pb-2">
-            <p className={clsx("text-[11px] font-semibold uppercase tracking-[0.22em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-              Search all columns
-            </p>
-            <button
-              aria-label="Close search"
-              className={clsx(
-                "inline-flex h-7 w-7 items-center justify-center rounded-full transition",
-                isDarkMode ? "text-slate-400 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
-              )}
-              onClick={() => setIsBoardSearchOpen(false)}
-              type="button"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="relative">
-            <input
-              aria-label="Search all columns"
-              autoFocus
-              className={clsx(
-                "w-full rounded-2xl border py-3 pl-4 pr-11 outline-none transition",
-                isDarkMode
-                  ? "border-white/10 bg-slate-950/60 text-white placeholder:text-slate-500 focus:border-white/40"
-                  : "border-slate-200 bg-white text-slate-950 placeholder:text-slate-400 focus:border-slate-950",
-              )}
-              onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Search title or series"
-              type="text"
-              value={searchTerm}
-            />
-            {searchTerm ? (
-              <button
-                aria-label="Clear search"
-                className={clsx(
-                  "absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full transition",
-                  isDarkMode ? "text-slate-400 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
-                )}
-                onClick={() => setSearchTerm("")}
-                type="button"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
       <main
         className={clsx(
           "mx-auto flex h-dvh min-h-0 w-full max-w-[1700px] flex-col gap-3 overflow-hidden px-0 pb-[calc(env(safe-area-inset-bottom)+0.1rem)] pt-4 sm:min-h-dvh sm:gap-6 sm:overflow-visible sm:px-6 sm:pb-[calc(env(safe-area-inset-bottom)+0.25rem)] sm:pt-6 lg:px-8",
@@ -11505,7 +11450,38 @@ function copyCardToDraft(card: CardEntry) {
                 </div>
               ) : (
                 <div className="group flex min-w-0 items-center justify-between gap-2 sm:gap-4">
-                  <div ref={boardTitleHeaderRef} className="flex min-w-0 items-center gap-2 sm:gap-3">
+                {isBoardSearchOpen ? (
+                  <div className="relative min-w-0 flex-1 lg:hidden">
+                    <input
+                      aria-label="Search all columns"
+                      autoFocus
+                      className={clsx(
+                        "h-[44px] w-full rounded-2xl border pl-4 pr-11 text-sm outline-none transition",
+                        isDarkMode
+                          ? "border-white/10 bg-slate-950/60 text-white placeholder:text-slate-500 focus:border-white/40"
+                          : "border-slate-200 bg-white text-slate-950 placeholder:text-slate-400 focus:border-slate-950",
+                      )}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                      placeholder="Search title or series"
+                      type="text"
+                      value={searchTerm}
+                    />
+                    {searchTerm ? (
+                      <button
+                        aria-label="Clear search"
+                        className={clsx(
+                          "absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full transition",
+                          isDarkMode ? "text-slate-400 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
+                        )}
+                        onClick={() => setSearchTerm("")}
+                        type="button"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                  <div ref={boardTitleHeaderRef} className={clsx("flex min-w-0 items-center gap-2 sm:gap-3", isBoardSearchOpen && "max-lg:hidden")}>
                     <div className="group/boards relative shrink-0" data-board-switcher-root="true">
                       <button
                         aria-label="Switch board"
@@ -12537,7 +12513,7 @@ function copyCardToDraft(card: CardEntry) {
           </section>
         </section>
 
-        {isMobileViewport && (searchTerm.trim().length > 0 || seriesFilter.length > 0) ? (
+        {isMobileViewport && activeMobileFilterTrayMode ? (
           <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-[125] flex max-w-[calc(100vw-2rem)] justify-end lg:hidden">
             <div
               className={clsx(
@@ -16755,6 +16731,7 @@ function BoardColumn({
             ) : (
               <>
                 <h2 className="flex h-10 w-full items-center truncate whitespace-nowrap pr-1 text-left text-base font-bold leading-none">{column.title}</h2>
+                <div className="flex items-center gap-1">
                 <span aria-label={`${showUpNext ? upNextEntries.length : isColumnSearching ? searchedCards.length : fullCards.length} cards`} className={clsx("text-sm font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>{showUpNext ? upNextEntries.length : isColumnSearching ? searchedCards.length : fullCards.length}</span>
                 <button
                   aria-label={`Search in ${column.title}`}
@@ -16778,6 +16755,7 @@ function BoardColumn({
                 >
                   <Search className="h-4 w-4" />
                 </button>
+                </div>
                 <div className="group relative flex h-10 items-center justify-end" data-column-menu-root="true">
                   <div className="group/column-trigger relative inline-flex">
                     <button
