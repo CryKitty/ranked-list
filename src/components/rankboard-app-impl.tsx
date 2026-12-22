@@ -361,6 +361,115 @@ const DEFAULT_BOARD_SETTINGS: BoardSettings = {
 };
 
 
+// History entries used to fall back to "latest change" for almost
+// every action, which made the Undo confirmation useless. This
+// differ compares the before/after snapshots and names the actual
+// change ("adding 'Bravo' to To Play", "flagging 'Delta' as
+// Up Next", "moving 'Echo' from 2023 to To Play"...).
+function describeBoardChange(previous: BoardSnapshot, next: BoardSnapshot): string {
+  const prevCols = new Map(previous.columns.map((column) => [column.id, column]));
+  const nextCols = new Map(next.columns.map((column) => [column.id, column]));
+  const changes: string[] = [];
+
+  for (const column of next.columns) {
+    if (!prevCols.has(column.id)) {
+      changes.push(`adding the column '${column.title}'`);
+    }
+  }
+  for (const column of previous.columns) {
+    if (!nextCols.has(column.id)) {
+      changes.push(`deleting the column '${column.title}'`);
+    }
+  }
+  for (const column of next.columns) {
+    const before = prevCols.get(column.id);
+    if (before && before.title !== column.title) {
+      changes.push(`renaming '${before.title}' to '${column.title}'`);
+    }
+  }
+
+  const prevLoc = new Map<string, { columnId: string; card: CardEntry }>();
+  const nextLoc = new Map<string, { columnId: string; card: CardEntry }>();
+  for (const [columnId, cards] of Object.entries(previous.cardsByColumn)) {
+    for (const card of cards) {
+      prevLoc.set(card.entryId, { columnId, card });
+    }
+  }
+  for (const [columnId, cards] of Object.entries(next.cardsByColumn)) {
+    for (const card of cards) {
+      nextLoc.set(card.entryId, { columnId, card });
+    }
+  }
+  const colTitle = (id: string) => nextCols.get(id)?.title ?? prevCols.get(id)?.title ?? "a column";
+
+  for (const [entryId, nl] of nextLoc) {
+    const pl = prevLoc.get(entryId);
+    if (!pl) {
+      changes.push(`adding '${nl.card.title}' to ${colTitle(nl.columnId)}`);
+      continue;
+    }
+    if (pl.columnId !== nl.columnId) {
+      changes.push(`moving '${nl.card.title}' from ${colTitle(pl.columnId)} to ${colTitle(nl.columnId)}`);
+      continue;
+    }
+    if (JSON.stringify(pl.card) !== JSON.stringify(nl.card)) {
+      if (pl.card.title !== nl.card.title) {
+        changes.push(`renaming '${pl.card.title}' to '${nl.card.title}'`);
+      } else if (Boolean(pl.card.upNext) !== Boolean(nl.card.upNext)) {
+        changes.push(
+          nl.card.upNext
+            ? `flagging '${nl.card.title}' as Up Next`
+            : `removing the Up Next flag from '${nl.card.title}'`,
+        );
+      } else if (pl.card.imageUrl !== nl.card.imageUrl) {
+        changes.push(`changing the artwork for '${nl.card.title}'`);
+      } else {
+        changes.push(`editing '${nl.card.title}'`);
+      }
+    }
+  }
+  for (const [entryId, pl] of prevLoc) {
+    if (!nextLoc.has(entryId)) {
+      changes.push(`deleting '${pl.card.title}' from ${colTitle(pl.columnId)}`);
+    }
+  }
+
+  if (changes.length === 0) {
+    for (const column of next.columns) {
+      const beforeOrder = (previous.cardsByColumn[column.id] ?? []).map((card) => card.entryId).join(",");
+      const afterOrder = (next.cardsByColumn[column.id] ?? []).map((card) => card.entryId).join(",");
+      if (beforeOrder !== afterOrder) {
+        changes.push(`reordering cards in ${column.title}`);
+        break;
+      }
+    }
+  }
+  if (changes.length === 0) {
+    const beforeOrder = previous.columns.map((column) => column.id).join(",");
+    const afterOrder = next.columns.map((column) => column.id).join(",");
+    if (beforeOrder !== afterOrder) {
+      changes.push("reordering the columns");
+    }
+  }
+  if (changes.length === 0) {
+    for (const column of next.columns) {
+      const before = prevCols.get(column.id);
+      if (before && JSON.stringify(before) !== JSON.stringify(column)) {
+        changes.push(`changing settings for ${column.title}`);
+        break;
+      }
+    }
+  }
+
+  if (changes.length === 0) {
+    return "latest change";
+  }
+  if (changes.length === 1) {
+    return changes[0];
+  }
+  return `${changes[0]} and ${changes.length - 1} more change${changes.length - 1 === 1 ? "" : "s"}`;
+}
+
 function createStarterBoardSnapshot(): BoardSnapshot {
   const starterColumnId = makeId("column");
   const starterColumn: ColumnDefinition = {
@@ -3308,7 +3417,7 @@ export function RankboardApp() {
         setHistory((current) => [
           ...current.slice(-19),
           {
-            label: pendingHistoryLabelRef.current ?? "latest change",
+            label: pendingHistoryLabelRef.current ?? describeBoardChange(previousSnapshot, nextSnapshot),
             snapshot: previousSnapshot,
           },
         ]);
@@ -4839,7 +4948,7 @@ export function RankboardApp() {
         return;
       }
 
-      pushBoardHistorySnapshot(null, "moved card");
+      pushBoardHistorySnapshot(null, `moving '${movedCard.title}'`);
       skipNextHistoryRef.current = true;
       const reorderedCards = [...sourceCards];
       const [removedCard] = reorderedCards.splice(sourceIndex, 1);
@@ -4870,7 +4979,7 @@ export function RankboardApp() {
     const normalizedDestinationCards =
       destinationColumn ? applyColumnSortMode(destinationColumn, nextDestinationCards) : nextDestinationCards;
 
-    pushBoardHistorySnapshot(null, "moved card");
+    pushBoardHistorySnapshot(null, `moving '${movedCard.title}'`);
     skipNextHistoryRef.current = true;
     const nextState = syncBoardMirrorColumns(
       columns,
@@ -6053,7 +6162,7 @@ export function RankboardApp() {
         return;
       }
 
-      pushBoardHistorySnapshot(null, "moved card");
+      pushBoardHistorySnapshot(null, `moving '${movedCard.title}'`);
       skipNextHistoryRef.current = true;
       const reorderedCards = [...sourceCards];
       const [removedCard] = reorderedCards.splice(sourceIndex, 1);
@@ -6082,7 +6191,7 @@ export function RankboardApp() {
       return;
     }
 
-    pushBoardHistorySnapshot(null, "moved card");
+    pushBoardHistorySnapshot(null, `moving '${movedCard.title}'`);
     skipNextHistoryRef.current = true;
     nextDestinationCards.splice(destinationIndex, 0, movedCard);
     const normalizedDestinationCards =
@@ -6686,7 +6795,9 @@ function copyCardToDraft(card: CardEntry) {
       return;
     }
 
-    setPendingHistoryLabel("moved card");
+    setPendingHistoryLabel(
+      `moving '${(cardsByColumn[moveCardState.sourceColumnId] ?? []).find((card) => card.entryId === moveCardState.entryId)?.title ?? "card"}'`,
+    );
 
     const sourceCards = cardsByColumn[moveCardState.sourceColumnId] ?? [];
     const sourceIndex = sourceCards.findIndex((card) => card.entryId === moveCardState.entryId);
@@ -16732,8 +16843,7 @@ function BoardColumn({
               <>
                 <h2 className="flex h-10 w-full items-center truncate whitespace-nowrap pr-1 text-left text-base font-bold leading-none">{column.title}</h2>
                 <div className="flex items-center gap-1">
-                <span aria-label={`${showUpNext ? upNextEntries.length : isColumnSearching ? searchedCards.length : fullCards.length} cards`} className={clsx("text-sm font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>{showUpNext ? upNextEntries.length : isColumnSearching ? searchedCards.length : fullCards.length}</span>
-                <button
+                                <button
                   aria-label={`Search in ${column.title}`}
                   className={clsx(
                     "mr-1 rounded-full p-2 transition",
@@ -16779,16 +16889,35 @@ function BoardColumn({
                       scope="column-trigger"
                     />
                   </div>
-                  {isMenuOpen ? (
-                    <ViewportMenuPanel
-                      data-column-menu-root="true"
-                      className={clsx(
-                        "z-[120] w-56 rounded-2xl border p-2 shadow-[0_18px_40px_rgba(15,23,42,0.24)]",
-                        isDarkMode
-                          ? "border-white/10 bg-slate-900"
-                          : "border-slate-200 bg-white",
-                      )}
-                    >
+                  {isMenuOpen ? createPortal(
+                      <div className="fixed inset-0 z-[120]" data-column-menu-root="true">
+                        <button
+                          aria-label="Close column menu"
+                          className="absolute inset-0 h-full w-full bg-slate-950/40"
+                          onClick={onToggleMenu}
+                          type="button"
+                        />
+                        <div
+                          className={clsx(
+                            "absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border p-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-[0_-18px_40px_rgba(15,23,42,0.24)] motion-safe:animate-[mobile-action-panel-rise_240ms_cubic-bezier(0.22,1,0.36,1)] min-[600px]:inset-x-auto min-[600px]:bottom-4 min-[600px]:left-1/2 min-[600px]:w-[24rem] min-[600px]:-translate-x-1/2 min-[600px]:rounded-[26px]",
+                            isDarkMode
+                              ? "border-white/10 bg-slate-900"
+                              : "border-slate-200 bg-white",
+                          )}
+                          data-column-menu-root="true"
+                        >
+                          <div className="flex items-center justify-between px-3 pb-1 pt-2">
+                            <span className={clsx("text-xs font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                              {column.title}
+                            </span>
+                            <span className={clsx("text-xs font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                              {showUpNext
+                                ? `${upNextEntries.length} Up Next`
+                                : isColumnSearching
+                                  ? `${searchedCards.length} of ${fullCards.length} cards`
+                                  : `${fullCards.length} cards`}
+                            </span>
+                          </div>
                       <button
                         className={clsx(
                           "flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition",
@@ -17361,8 +17490,10 @@ function BoardColumn({
                         <Trash2 className="h-4 w-4" />
                         Delete column
                       </button>
-                    </ViewportMenuPanel>
-                  ) : null}
+                    </div>
+                      </div>,
+                      document.body,
+                    ) : null}
                 </div>
               </>
             )}
