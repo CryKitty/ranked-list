@@ -8,6 +8,7 @@ import type {
 } from "@/lib/types";
 
 export type CardDraft = {
+  upNext: boolean;
   title: string;
   imageUrl: string;
   imageStoragePath?: string;

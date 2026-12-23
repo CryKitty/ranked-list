@@ -707,6 +707,7 @@ export function AddCardDialog({
   onClose,
   onSubmit,
   onTitleChange,
+  onUpNextChange,
   onSeriesChange,
   onReleaseYearChange,
   onImageUrlChange,
@@ -754,6 +755,7 @@ export function AddCardDialog({
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onTitleChange: (value: string) => void;
+  onUpNextChange: (value: boolean) => void;
   onSeriesChange: (value: string) => void;
   onReleaseYearChange: (value: string) => void;
   onImageUrlChange: (value: string) => void;
@@ -1033,6 +1035,16 @@ export function AddCardDialog({
             >
               {`Add ${boardSingular}`}
             </button>
+            <div className="inline-flex items-center gap-2 self-center">
+              <Clock className={clsx("h-4 w-4", isDarkMode ? "text-slate-300" : "text-slate-600")} />
+              <span className={clsx("text-sm font-semibold", isDarkMode ? "text-slate-200" : "text-slate-700")}>Up Next</span>
+              <ToggleSwitch
+                ariaLabel="Toggle Up Next flag"
+                enabled={Boolean(draft.upNext)}
+                isDarkMode={isDarkMode}
+                onClick={() => onUpNextChange(!draft.upNext)}
+              />
+            </div>
             {draftDuplicateAction ? (
               <div
                 className={clsx(
