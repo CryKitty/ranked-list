@@ -304,6 +304,7 @@ function undoQuizDuel(state: PairwiseQuizState): PairwiseQuizState {
 type ArtworkFieldKind = "landscape" | "portrait";
 
 const initialDraft: CardDraft = {
+  upNext: false,
   title: "",
   imageUrl: "",
   imageStoragePath: undefined,
@@ -6327,6 +6328,7 @@ export function RankboardApp() {
       addedAt: new Date().toISOString(),
       itemId,
       title,
+      upNext: draft.upNext || undefined,
       imageUrl,
       imageStoragePath: draft.imageStoragePath,
       mobileBoardImageUrl: mobileBoardImageUrl || undefined,
@@ -6732,6 +6734,7 @@ export function RankboardApp() {
 function copyCardToDraft(card: CardEntry) {
     const sourceColumnId = findColumnIdForEntry(card.entryId) ?? columns.find((column) => !column.mirrorsEntireBoard)?.id ?? "";
     setDraft({
+      upNext: Boolean(card.upNext),
       title: card.title,
       imageUrl: card.imageUrl,
       imageStoragePath: card.imageStoragePath,
@@ -10986,6 +10989,16 @@ function copyCardToDraft(card: CardEntry) {
                                   <p className="px-3 pb-2 text-sm" role="alert">{artworkPasteError.message}</p>
                                 ) : null}
                                 <div className={clsx("flex items-center gap-2 border-t p-3", isDarkMode ? "border-white/10" : "border-slate-200")}>
+                                  <div className="inline-flex items-center gap-2 px-1">
+                                    <Clock className={clsx("h-4 w-4", isDarkMode ? "text-slate-300" : "text-slate-600")} />
+                                    <span className={clsx("text-sm font-semibold", isDarkMode ? "text-slate-200" : "text-slate-700")}>Up Next</span>
+                                    <ToggleSwitch
+                                      ariaLabel="Toggle Up Next flag"
+                                      enabled={draft.upNext}
+                                      isDarkMode={isDarkMode}
+                                      onClick={() => setDraft((current) => ({ ...current, upNext: !current.upNext }))}
+                                    />
+                                  </div>
                                   <button
                                     className={clsx(
                                       "flex-1 rounded-2xl px-4 py-3 text-sm font-semibold transition",
@@ -12967,6 +12980,9 @@ function copyCardToDraft(card: CardEntry) {
           onTitleChange={(value) => {
             setDraftDuplicateAction(null);
             setDraft((current) => ({ ...current, title: value }));
+          }}
+          onUpNextChange={(value) => {
+            setDraft((current) => ({ ...current, upNext: value }));
           }}
           onToggleFieldSettings={() => setIsAddFieldSettingsOpen((current) => !current)}
           onToggleFieldVisibility={toggleActiveBoardFieldVisibility}
