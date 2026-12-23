@@ -16889,28 +16889,21 @@ function BoardColumn({
                       scope="column-trigger"
                     />
                   </div>
-                  {isMenuOpen ? createPortal(
-                      <div className="fixed inset-0 z-[120]" data-column-menu-root="true">
-                        <button
-                          aria-label="Close column menu"
-                          className="absolute inset-0 h-full w-full bg-slate-950/40"
-                          onClick={onToggleMenu}
-                          type="button"
-                        />
-                        <div
-                          className={clsx(
-                            "absolute bottom-4 left-1/2 max-h-[80dvh] w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-[26px] border p-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] shadow-[0_18px_40px_rgba(15,23,42,0.24)]",
-                            isDarkMode
-                              ? "border-white/10 bg-slate-900"
-                              : "border-slate-200 bg-white",
-                          )}
-                          data-column-menu-root="true"
-                        >
-                          <div className="flex items-center justify-between px-3 pb-1 pt-2">
-                            <span className={clsx("text-xs font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                  {isMenuOpen ? (
+                    <div
+                      className={clsx(
+                        "absolute right-0 top-[calc(100%+0.5rem)] z-[120] max-h-[70dvh] w-64 overflow-y-auto overscroll-contain rounded-2xl border p-2 shadow-[0_18px_40px_rgba(15,23,42,0.28)]",
+                        isDarkMode
+                          ? "border-white/10 bg-slate-900"
+                          : "border-slate-200 bg-white",
+                      )}
+                      data-column-menu-root="true"
+                    >
+                          <div className="flex items-center justify-between gap-3 px-3 pb-1 pt-2">
+                            <span className={clsx("min-w-0 truncate text-xs font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
                               {column.title}
                             </span>
-                            <span className={clsx("text-xs font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                            <span className={clsx("shrink-0 text-xs font-medium tabular-nums", isDarkMode ? "text-slate-400" : "text-slate-500")}>
                               {showUpNext
                                 ? `${upNextEntries.length} Up Next`
                                 : isColumnSearching
@@ -17491,9 +17484,7 @@ function BoardColumn({
                         Delete column
                       </button>
                     </div>
-                      </div>,
-                      document.body,
-                    ) : null}
+                  ) : null}
                 </div>
               </>
             )}
