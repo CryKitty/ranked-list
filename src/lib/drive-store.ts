@@ -149,8 +149,8 @@ export async function readDriveBoardHistory(token: string, folder: string, board
   return rows;
 }
 
-export async function writeDriveBoard(token: string, folder: string, board: SavedBoard) {
-  const snapshot: SavedBoard = {
+export async function writeDriveBoard(token: string, folder: string, board: SavedBoard, options?: { preserveFields: boolean }) {
+  const snapshot: SavedBoard = options?.preserveFields ? board : {
     id: board.id,
     title: board.title,
     columns: board.columns,

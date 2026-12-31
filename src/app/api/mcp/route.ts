@@ -1,3 +1,4 @@
+import { writes, writeItem } from "./writes";
 import { mcpDriveAccess } from "@/lib/drive-auth";
 import { getSortaFolder, readNewestDriveBoards } from "@/lib/drive-store";
 import type { SavedBoard } from "@/lib/types";
@@ -31,6 +32,7 @@ const TOOLS = [
     description: "Search titles across boards by case-insensitive substring. Returns a limited page of ranked matches and the full match count.",
     inputSchema: { type: "object", properties: { query: { type: "string", minLength: 1 }, limit: limitArg }, required: ["query"], additionalProperties: false },
   },
+  ...writes,
 ];
 function timingSafeEqual(a: string, b: string) { const enc = new TextEncoder(); const ab = enc.encode(a); const bb = enc.encode(b); let diff = ab.length ^ bb.length; const len = Math.max(ab.length, bb.length); for (let i = 0; i < len; i++) diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0); return diff === 0; }
 function rpc(id: unknown, result: unknown) { return NextResponse.json({ jsonrpc: "2.0", id: id ?? null, result }, { headers: noStore }); }
@@ -128,6 +130,7 @@ export async function POST(request: NextRequest) { const token = process.env.SOR
       else if (name === "sorta_list_columns") result = await listColumns(args);
       else if (name === "sorta_get_items") result = await getItems(args);
       else if (name === "sorta_search_items") result = await searchItems(args);
+      else if (typeof name === "string" && writes.some(tool => tool.name === name)) result = await writeItem(name, args);
       else return rpcError(id, -32602, `Unknown tool: ${name}`);
       const content = [{ type: "text", text: JSON.stringify(result) }];
       // Preserve the original board listing contract, avoid duplicating pages on the wire.
