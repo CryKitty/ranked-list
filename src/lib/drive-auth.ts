@@ -226,14 +226,20 @@ export async function beginMcpConsent(config: Config) {
 }
 
 async function verifyOwner(tokens: Tokens, requireWrite = true) {
-  if (!tokens.access_token || (tokens.scope !== MCP_SCOPE && (requireWrite || tokens.scope !== MCP_SCOPE + ".readonly")) || !ownerEmail()) {
-    throw new Error("Drive authorization missing or insufficient.");
+  const owner = ownerEmail();
+  if (!owner || !tokens.access_token) throw new DriveAuthError("Missing Drive owner or access token.");
+  // OAuth scopes are a space-delimited set. Never match drive.readonly as drive.
+  const scopes = new Set(tokens.scope?.split(/\s+/));
+  if (!scopes.has(MCP_SCOPE)) {
+    if (!scopes.has(MCP_SCOPE + ".readonly")) throw new DriveAuthError("Google did not report a supported Drive scope.");
+    if (requireWrite) throw new DriveAuthError("Active Drive grant is read-only. Check the deployed Worker version and write consent.");
   }
   const response = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)", {
     headers: { Authorization: "Bearer " + tokens.access_token }, cache: "no-store",
   });
-  if (!response.ok || (await response.json()).user?.emailAddress?.toLowerCase() !== ownerEmail()) {
-    throw new Error("Drive owner could not be verified.");
+  if (!response.ok) throw new DriveAuthError("Drive owner lookup failed.");
+  if ((await response.json()).user?.emailAddress?.trim().toLowerCase() !== owner) {
+    throw new DriveAuthError("Drive account does not match the configured owner.");
   }
 }
 
@@ -269,7 +275,7 @@ export async function mcpDriveAccess(requireWrite = false) {
   const refresh = secret.startsWith("v1.")
     ? (await unseal<{ refresh: string }>(config, MCP_PURPOSE, secret.slice(3)))?.refresh
     : secret;
-  if (!refresh) throw new Error("Invalid Drive credential.");
+  if (!refresh) throw new DriveAuthError("Could not decrypt the v1 Drive credential. Check the complete value and cookie key.");
   const tokens = await exchange(config, { refresh_token: refresh, grant_type: "refresh_token" });
   await verifyOwner(tokens, requireWrite);
   return tokens.access_token;

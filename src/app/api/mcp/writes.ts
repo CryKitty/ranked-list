@@ -1,5 +1,5 @@
 import type { CardEntry, ColumnDefinition, SavedBoard } from "@/lib/types";
-import { mcpDriveAccess } from "@/lib/drive-auth";
+import { DriveAuthError, mcpDriveAccess } from "@/lib/drive-auth";
 import { getSortaFolder, readNewestDriveBoards, writeDriveBoard } from "@/lib/drive-store";
 
 const string = { type: "string", minLength: 1 };
@@ -118,8 +118,11 @@ export function change(boards: SavedBoard[], name: string, args: Args) {
 }
 
 export async function writeItem(name: string, args: Args) {
-  const token = await mcpDriveAccess(true).catch(() => null);
-  if (!token) throw new Error("Check owner authorization and Drive write consent (https://www.googleapis.com/auth/drive).");
+  const token = await mcpDriveAccess(true).catch((error: unknown) => {
+    if (error instanceof DriveAuthError) throw error;
+    throw new Error("Google authorization unavailable. Retry later.");
+  });
+  if (!token) throw new Error("Missing Worker Drive configuration, owner or refresh credential.");
   const folder = await getSortaFolder(token, false);
   if (!folder) throw new Error("Missing Sorta folder.");
   const boards = await readNewestDriveBoards(token, folder, { strict: true });
