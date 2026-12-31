@@ -98,7 +98,7 @@ export async function beginDriveLogin(config: Config) {
     await seal(config, STATE_COOKIE, { state, verifier, expiresAt: Date.now() + 600_000 }), 600);
 }
 
-type Tokens = { access_token: string; expires_in: number; refresh_token?: string };
+type Tokens = { scope?: string; access_token: string; expires_in: number; refresh_token?: string };
 type Access = { token: string; expiresAt: number };
 type Session = Access & { refreshToken: string; email: string | null; sessionExpiresAt: number };
 
@@ -192,4 +192,85 @@ export async function driveAccessToken(config: Config, session: Session) {
     if (refreshes.get(key) === refresh) refreshes.delete(key);
     throw error;
   }
+}
+
+// Separate state and purpose keep MCP consent independent of editor sessions.
+export const MCP_COOKIE = "sorta_mcp_consent";
+const MCP_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+const MCP_PURPOSE = "sorta-mcp-refresh-v1";
+const MCP_ORIGIN = "https://sortapp.online";
+
+function ownerEmail() {
+  return process.env.SHARE_LEGACY_OWNER_EMAIL?.trim().toLowerCase();
+}
+
+export async function beginMcpConsent(config: Config) {
+  const owner = ownerEmail();
+  if (!owner || config.origin !== MCP_ORIGIN || process.env.GOOGLE_DRIVE_REFRESH_TOKEN) {
+    return new NextResponse(null, { status: 404 });
+  }
+  const state = "mcp." + randomBytes(32).toString("base64url");
+  const verifier = randomBytes(32).toString("base64url");
+  const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  url.search = new URLSearchParams({
+    client_id: config.clientId, redirect_uri: config.redirectUri,
+    response_type: "code", scope: MCP_SCOPE, access_type: "offline",
+    prompt: "consent", include_granted_scopes: "false", login_hint: owner,
+    state, code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  }).toString();
+  const response = NextResponse.redirect(url);
+  response.headers.set("Cache-Control", "no-store");
+  return setCookie(response, config, MCP_COOKIE,
+    await seal(config, MCP_COOKIE, { state, verifier, expiresAt: Date.now() + 600_000 }), 600);
+}
+
+async function verifyOwner(tokens: Tokens) {
+  if (!tokens.access_token || tokens.scope !== MCP_SCOPE || !ownerEmail()) {
+    throw new Error("Expected read-only Drive authorization.");
+  }
+  const response = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)", {
+    headers: { Authorization: "Bearer " + tokens.access_token }, cache: "no-store",
+  });
+  if (!response.ok || (await response.json()).user?.emailAddress?.toLowerCase() !== ownerEmail()) {
+    throw new Error("Drive owner could not be verified.");
+  }
+}
+
+export async function finishMcpConsent(config: Config, query: URLSearchParams, cookie?: string) {
+  const reply = (body: string, status = 400) => setCookie(new NextResponse(body, {
+    status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'" },
+  }), config, MCP_COOKIE, "", 0);
+  const pending = await unseal<{ state: string; verifier: string; expiresAt: number }>(config, MCP_COOKIE, cookie);
+  const code = query.get("code");
+  if (config.origin !== MCP_ORIGIN || process.env.GOOGLE_DRIVE_REFRESH_TOKEN || !pending ||
+      pending.state !== query.get("state") || pending.expiresAt <= Date.now() || !code) {
+    return reply("Consent cancelled or expired. Restart from Sorta.");
+  }
+  try {
+    const tokens = await exchange(config, {
+      code, code_verifier: pending.verifier, redirect_uri: config.redirectUri, grant_type: "authorization_code",
+    });
+    await verifyOwner(tokens);
+    if (!tokens.refresh_token) return reply("Google did not issue an offline token. Restart consent.");
+    const value = await seal(config, MCP_PURPOSE, { refresh: tokens.refresh_token });
+    return reply("Save the entire next line as Worker secret GOOGLE_DRIVE_REFRESH_TOKEN. Keep it private.\n\nv1." + value, 200);
+  } catch {
+    return reply("Could not verify read-only access for the configured owner. Restart consent with the owner account.");
+  }
+}
+
+export async function mcpDriveAccess() {
+  const config = driveConfig(MCP_ORIGIN);
+  const secret = process.env.GOOGLE_DRIVE_REFRESH_TOKEN?.trim();
+  if (!config || !secret || !ownerEmail()) return null;
+  // Accept both a raw secret provisioned by an operator and the encrypted consent output.
+  const refresh = secret.startsWith("v1.")
+    ? (await unseal<{ refresh: string }>(config, MCP_PURPOSE, secret.slice(3)))?.refresh
+    : secret;
+  if (!refresh) throw new Error("Invalid Drive credential.");
+  const tokens = await exchange(config, { refresh_token: refresh, grant_type: "refresh_token" });
+  await verifyOwner(tokens);
+  return tokens.access_token;
 }

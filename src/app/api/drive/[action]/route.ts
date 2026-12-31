@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { buildBoardChangeHistory } from "@/lib/board-change-history";
 import {
-  beginDriveLogin, clearDriveSession, driveAccessToken, driveConfig, DriveAuthError,
+  beginMcpConsent, finishMcpConsent, MCP_COOKIE, beginDriveLogin, clearDriveSession, driveAccessToken, driveConfig, DriveAuthError,
   finishDriveLogin, readDriveSession, SESSION_COOKIE, STATE_COOKIE,
 } from "@/lib/drive-auth";
 import { driveBoardId, driveImageExtensions, isDriveBoard } from "@/lib/drive-format";
@@ -36,6 +36,10 @@ export async function GET(request: NextRequest, { params }: Context) {
 
   if (action === "session") return json({ enabled: !!config, signedIn: !!session });
   if (!config) return error("Google Drive sync is unavailable.", 404);
+  if (action === "mcp-consent") return beginMcpConsent(config);
+  if (action === "callback" && searchParams.get("state")?.startsWith("mcp.")) {
+    return finishMcpConsent(config, searchParams, request.cookies.get(MCP_COOKIE)?.value);
+  }
   if (action === "login") return beginDriveLogin(config);
   if (action === "callback") return finishDriveLogin(config, searchParams, request.cookies.get(STATE_COOKIE)?.value);
   if (!session) return error("Sign in with Google to connect Drive.", 401);

@@ -117,7 +117,7 @@ async function readSnapshot(token: string, file: DriveFile, boardId: string): Pr
   return board;
 }
 
-export async function readNewestDriveBoards(token: string, folder: string) {
+export async function readNewestDriveBoards(token: string, folder: string, options?: { strict: boolean }) {
   const seen = new Set<string>();
   const boards: SavedBoard[] = [];
   for (const { file, boardId } of await listSnapshots(token, folder)) {
@@ -127,6 +127,7 @@ export async function readNewestDriveBoards(token: string, folder: string) {
       const board = await readSnapshot(token, file, boardId);
       if (board !== null) boards.push(board);
     } catch (error) {
+      if (options?.strict) throw error;
       console.error("Failed to read newest Drive board snapshot.", { boardId, fileId: file.id, error });
     }
   }
