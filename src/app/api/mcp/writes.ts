@@ -6,6 +6,7 @@ const string = { type: "string", minLength: 1 };
 const board = { ...string, description: "Board ID or case-insensitive name." };
 const column = { ...string, description: "Column ID or case-insensitive name." };
 const title_or_id = { ...string, description: "Exact normalized title, item ID or unique entry ID." };
+const series = { type: "string", description: "Series name, e.g. The Witcher. An empty string clears it." };
 const image_url = { ...string, description: "Direct HTTP(S) image URL stored as imageUrl." };
 const position = { oneOf: [{ type: "string", enum: ["top", "bottom"] }, { type: "integer", minimum: 1 }], default: "bottom" };
 
@@ -16,9 +17,9 @@ function tool(name: string, description: string, properties: Record<string, unkn
 
 export const writes = [
   tool("sorta_add_item", "Search first with sorta_search_items to avoid duplicates. Add with optional image_url. Defaults to first column, bottom. Exact duplicates return added:false.",
-    { column, title: string, image_url, position }, "title"),
+    { column, title: string, series, image_url, position }, "title"),
   tool("sorta_update_item", "Search first to confirm the card. Change only supplied fields. Use image_url for artwork. A column change appends.",
-    { title_or_id, new_title: string, image_url, column }, "title_or_id"),
+    { title_or_id, new_title: string, series, image_url, column }, "title_or_id"),
   tool("sorta_move_item", "Search first. Move or reorder at top, bottom (default), or one-based rank.",
     { title_or_id, to_column: column, position }, "title_or_id", "to_column"),
   tool("sorta_delete_item", "Destructive. Search first and confirm the exact card before deleting its entry.",
@@ -49,9 +50,10 @@ export function change(boards: SavedBoard[], name: string, args: Args) {
   if (!schema || typeof args !== "object" || Array.isArray(args)) throw new Error("Invalid tool arguments.");
   for (const key of new Set([...schema.required, ...Object.keys(args)])) {
     const value = args[key];
-    if (!Object.hasOwn(schema.properties, key) || (key !== "position" && (typeof value !== "string" || !value.trim())))
+    if (!Object.hasOwn(schema.properties, key) || (key !== "position" && (typeof value !== "string" || (key !== "series" && !value.trim()))))
       throw new Error("Invalid or missing field: " + key);
   }
+  const seriesName = typeof args.series === "string" ? args.series.trim() : undefined;
   const image = args.image_url as string | undefined;
   if (image !== undefined && (!/^https?:\/\//i.test(image) || !URL.canParse(image)))
     throw new Error("Provide an HTTP(S) image_url.");
@@ -76,7 +78,7 @@ export function change(boards: SavedBoard[], name: string, args: Args) {
     if (existing) return { snapshot: null, result: { added: false, ...describe(existing) } };
     const column = args.column === undefined ? board.columns[0] : resolve(board.columns, args.column, "column");
     if (!column) throw new Error("Board has no columns.");
-    const card = { title, imageUrl: image ?? "", series: "", addedAt: now,
+    const card = { title, imageUrl: image ?? "", series: seriesName ?? "", addedAt: now,
       itemId: "item-" + crypto.randomUUID(), entryId: "entry-" + crypto.randomUUID() };
     return save({ card, column, rank: insert(cards(column), card, args.position) }, { added: true });
   }
@@ -104,9 +106,10 @@ export function change(boards: SavedBoard[], name: string, args: Args) {
   const target = move ? args.to_column : args.column;
   const dest = target === undefined ? column : resolve(board.columns, target, "column");
   if (!move) {
-    if (args.new_title === undefined && image === undefined && target === undefined)
-      throw new Error("Supply new_title, image_url or column.");
+    if (args.new_title === undefined && seriesName === undefined && image === undefined && target === undefined)
+      throw new Error("Supply new_title, series, image_url or column.");
     if (args.new_title !== undefined) card.title = String(args.new_title).trim();
+    if (seriesName !== undefined) card.series = seriesName;
     if (image !== undefined) card.imageUrl = image;
   }
   if (move || dest !== column) {

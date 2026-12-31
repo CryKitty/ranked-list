@@ -107,15 +107,15 @@ async function searchItems(args: Args) {
   const needle = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
   if (!needle) throw new Error("Provide a non-empty title query.");
   const limit = pageLimit(args);
-  const items: { board: string; column: string; rank: number; title: string }[] = [];
+  const items: { board: string; column: string; rank: number; title: string; series?: string }[] = [];
   let total_matches = 0;
   for (const board of await boards()) {
     for (const column of board.columns) {
       const cards = board.cardsByColumn[column.id] ?? [];
-      for (const [index, { title }] of cards.entries()) {
+      for (const [index, { title, series }] of cards.entries()) {
         if (!title?.toLowerCase().includes(needle)) continue;
         total_matches++;
-        if (items.length < limit) items.push({ board: board.title, column: column.title, rank: index + 1, title });
+        if (items.length < limit) items.push({ board: board.title, column: column.title, rank: index + 1, title, series: series || undefined });
       }
     }
   }
